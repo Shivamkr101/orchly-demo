@@ -10,10 +10,9 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
-  "services": [
-    // OpenNext calls the worker itself for cache revalidation; the service must match "name".
-    { "binding": "WORKER_SELF_REFERENCE", "service": "orchly" }
-  ],
+  // No WORKER_SELF_REFERENCE service binding: OpenNext needs it only for the pages router's
+  // res.revalidate() and its revalidation queues, which Orchly does not use, and it would name a fixed
+  // Worker, while the Deploy button names the Worker after the project the user picks.
   "r2_buckets": [
     // OpenNext's incremental cache. Create the bucket before the first deploy.
     { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "orchly-opennext-cache","preview_bucket_name": "orchly-opennext-cache" }
