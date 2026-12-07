@@ -1,0 +1,31 @@
+DESCRIPTION >
+    Top cited URLs (pages — not domains) over a period for a workspace. URL-level counterpart
+    to top_sources, used by the recommendation engine's citation-source detector to surface the
+    exact cited pages AI engines reference most. Aggregates events_citations by url, external only
+    (is_primary_domain = 0). Server-side aggregation — never returns raw per-citation rows.
+
+TOKEN "dashboard_read" READ
+
+NODE top_cited_urls_node
+SQL >
+    %
+    SELECT
+        url,
+        any(source_domain) AS source_domain,
+        any(title) AS title,
+        count() AS citations,
+        uniq(execution_id) AS executions,
+        round(avg(position), 2) AS avg_position
+    FROM events_citations
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}}) {% end %}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      AND is_primary_domain = 0
+      AND url != ''
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY url
+    ORDER BY citations DESC
+    LIMIT {{Int32(limit, 50)}}
+
+TYPE endpoint

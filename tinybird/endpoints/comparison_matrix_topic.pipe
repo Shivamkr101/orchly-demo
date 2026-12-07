@@ -1,0 +1,24 @@
+DESCRIPTION >
+    Comparison tab (Topic view): brand x topic from the daily mention rollup.
+    Pair with executions_by_topic for the visibility denominator. Optional brands[] filter.
+
+TOKEN "dashboard_read" READ
+
+NODE comparison_matrix_topic_node
+SQL >
+    %
+    SELECT
+        brand_id,
+        topic_id,
+        sumMerge(total_mentions) AS mentions,
+        uniqMerge(executions_with_brand) AS executions_with_brand,
+        round(avgIfMerge(avg_rank), 2) AS avg_rank,
+        round(avgMerge(avg_sentiment), 1) AS avg_sentiment
+    FROM scoped_mentions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(brands) %} AND brand_id IN {{Array(brands, 'String')}} {% end %}
+    GROUP BY brand_id, topic_id
+
+TYPE endpoint

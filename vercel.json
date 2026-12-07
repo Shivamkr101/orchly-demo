@@ -1,0 +1,22 @@
+{
+  "framework": "nextjs",
+  "buildCommand": "node scripts/db/migrate-on-deploy.mjs && npm run build",
+  "outputDirectory": ".next",
+  "ignoreCommand": "sh scripts/vercel/ignore-build.sh",
+  "functions": {
+    "src/app/api/inngest/route.ts": {
+      "maxDuration": 800
+    }
+  },
+  "headers": [
+    {
+      "source": "/robots.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain"
+        }
+      ]
+    }
+  ]
+}

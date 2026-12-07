@@ -1,0 +1,21 @@
+DESCRIPTION >
+    SEO Research: the keywords a domain ranks for, from one or more fetches, most traffic first.
+    GLOBAL public SEO data: workspace_id is required (every read is tied to a signed-in member) but
+    does not filter, because these rows belong to no workspace. Reads name exact fetch_ids from
+    Postgres seo_coverage, so a part-written fetch is never served.
+
+TOKEN "dashboard_read" READ
+
+NODE seo_rankings_by_fetch_node
+SQL >
+    %
+    SELECT fetch_id, domain, keyword, position, prev_position, is_new, url, etv, volume, difficulty, cpc, intent, serp_features
+    FROM seo_rankings
+    WHERE {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} != ''
+      AND market = {{String(market, required=True)}}
+      AND domain IN {{Array(domains, 'String', required=True)}}
+      AND fetch_id IN (SELECT arrayJoin(arrayMap(x -> toUUIDOrZero(x), {{Array(fetch_ids, 'String', required=True)}})))
+    ORDER BY etv DESC, volume DESC NULLS LAST, keyword
+    LIMIT {{Int32(limit, 5000)}}
+
+TYPE endpoint

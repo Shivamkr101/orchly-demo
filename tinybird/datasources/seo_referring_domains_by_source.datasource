@@ -1,0 +1,16 @@
+DESCRIPTION >
+    seo_referring_domains re-sorted by the linking site (filled by mv_seo_referring_domains_by_source),
+    for "which targets does this site link to". GLOBAL, public data only.
+
+SCHEMA >
+    `fetch_id` UUID,
+    `fetched_at` DateTime,
+    `referring_domain` String,
+    `target` String,
+    `rank` UInt16,
+    `backlinks` UInt32
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(fetched_at)"
+ENGINE_SORTING_KEY "referring_domain, fetched_at, target"
+ENGINE_TTL "fetched_at + toIntervalDay(760)"

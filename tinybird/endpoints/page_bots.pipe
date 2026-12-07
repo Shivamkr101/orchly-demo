@@ -1,0 +1,50 @@
+DESCRIPTION >
+    Which AI bots read one page, and how many people arrived from AI answers,
+    per bot and platform over the selected period against the previous one, for the page drawer's AI
+    search tab. Same classification as pages and the AI Traffic page: search-engine indexers are
+    not AI crawls; only 200 responses count.
+
+TOKEN "dashboard_read" READ
+
+NODE page_bots_scoped
+DESCRIPTION >
+    The page's hits in the window, each with its category (botCategorySql() in
+    src/lib/ai-traffic/patterns.ts, verbatim). Search indexing and other bots are not AI, so they drop out.
+SQL >
+    %
+    SELECT
+        visitor_type, bot_name, bot_platform, visited_at,
+        multiIf(
+            visitor_type = 'human', 'Human Visit',
+            endsWith(bot_name, ' Prefetch') OR bot_name IN ('ChatGPT-User', 'Claude-User', 'Claude-Web', 'Perplexity-User', 'Gemini-Deep-Research', 'Google-NotebookLM', 'DuckAssistBot', 'Amazon-User', 'Meta-ExternalFetcher', 'MistralAI-User'), 'AI Citation',
+            bot_name IN ('OAI-Operator', 'Claude Code', 'GoogleAgent-Mariner', 'Google-Agent', 'AmazonBuyForMe', 'Codex'), 'AI Agent',
+            bot_name IN ('OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'Google-CloudVertexBot', 'Amazon-SearchBot', 'YouBot', 'Meta-WebIndexer', 'GrokBot'), 'AI Indexing',
+            bot_name IN ('GPTBot', 'ClaudeBot', 'Anthropic-AI', 'Google-Extended', 'Bytespider', 'CCBot', 'Amazonbot', 'Cohere-AI', 'Meta-ExternalAgent', 'xAI-Bot', 'MistralBot', 'Together-Bot', 'Webzio-Extended', 'AI21Bot'), 'AI Training',
+            bot_name IN ('GoogleOther', 'Storebot-Google', 'Googlebot-Image', 'Googlebot-Video', 'Googlebot-News', 'Googlebot', 'Bingbot', 'DuckDuckBot', 'YandexBot', 'Applebot', 'Baiduspider', 'PetalBot', 'Yahoo Slurp'), 'Search Indexing',
+            'Other') AS category
+    FROM ai_traffic_events
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND bot_verification != 'spoofed'
+      AND visited_at >= toDateTime({{Date(prev_date_from, required=True)}})
+      AND toDate(visited_at) <= {{Date(date_to, required=True)}}
+      AND status_code = 200
+      AND ifNull(nullIf(replaceRegexpOne(replaceRegexpAll(lower(path(concat('https://x', page_path))), '/+', '/'), '(.)/$', '\\1'), ''), '/') = {{String(path, '/', required=True)}}
+
+NODE page_bots_out
+SQL >
+    %
+    SELECT
+        if(visitor_type = 'human', 'Referral', bot_name) AS agent,
+        bot_platform AS platform,
+        multiIf(category = 'Human Visit', 'ai_referral', category = 'AI Citation', 'ai_citation', category = 'AI Agent', 'ai_agent',
+                category = 'AI Indexing', 'ai_indexing', 'ai_training') AS kind,
+        countIf(toDate(visited_at) >= {{Date(date_from, required=True)}}) AS hits,
+        countIf(toDate(visited_at) < {{Date(date_from, required=True)}}) AS hits_prev,
+        max(visited_at) AS last_seen
+    FROM page_bots_scoped
+    WHERE category IN ('Human Visit', 'AI Citation', 'AI Agent', 'AI Indexing', 'AI Training')
+    GROUP BY agent, platform, kind
+    HAVING hits > 0 OR hits_prev > 0
+    ORDER BY hits DESC
+
+TYPE endpoint

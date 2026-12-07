@@ -1,0 +1,114 @@
+DESCRIPTION >
+    AI-traffic table for a dimension (page | platform | country | bot_type | status_code): bot/human/total visits,
+    distinct pages bots reached (bot_pages: the URL count behind a status code) + % change
+    vs the previous period, sorted/paginated. Powers the platform / country / bot-type / status-code cuts
+    and the page tables of the API and agent tool.
+
+    Every dimension except page reads the ai_traffic_daily rollup, so its cost does not grow with traffic.
+    page reads ai_traffic_events (a per-page rollup would barely compress, see ai_traffic_daily).
+    Both branches of ai_traffic_dim_rows return the same shape, so everything after it is shared.
+
+    The bot-type cut is the category (botCategorySql() in src/lib/ai-traffic/patterns.ts, verbatim), derived
+    from bot_name so history reads in today's categories, not the stored bot_type.
+    One pass over both periods: every row carries in_cur / in_prev flags and the aggregates are sumIf /
+    uniqMergeIf per period, so the source is read once and the uniq states are merged only for the current
+    period (bot_pages is current-only). A dim seen only in the previous period is dropped (the old
+    cur LEFT JOIN prev) and its p_* are 0 when it had no previous rows. Aggregates go in their own node,
+    then the window, which avoids ClickHouse's "aggregate inside aggregate" with count() OVER ().
+
+TOKEN "dashboard_read" READ
+
+NODE ai_traffic_dim_rows
+DESCRIPTION >
+    Source rows of both periods as (dim, visitor_type, bot_name, category, hits, in_cur, in_prev) plus the
+    page identity: raw events for pages (page_path, one hit per row), the rollup for everything else
+    (visits, pages uniq state).
+SQL >
+    %
+    SELECT
+        {% if defined(dimension) and dimension == 'page' %} page_path
+        {% elif defined(dimension) and dimension == 'country' %} country
+        {% elif defined(dimension) and dimension == 'status_code' %} toString(status_code)
+        {% elif defined(dimension) and dimension == 'bot_type' %} category
+        {% else %} bot_platform {% end %} AS dim,
+        visitor_type,
+        bot_name,
+        multiIf(
+            visitor_type = 'human', 'Human Visit',
+            endsWith(bot_name, ' Prefetch') OR bot_name IN ('ChatGPT-User', 'Claude-User', 'Claude-Web', 'Perplexity-User', 'Gemini-Deep-Research', 'Google-NotebookLM', 'DuckAssistBot', 'Amazon-User', 'Meta-ExternalFetcher', 'MistralAI-User'), 'AI Citation',
+            bot_name IN ('OAI-Operator', 'Claude Code', 'GoogleAgent-Mariner', 'Google-Agent', 'AmazonBuyForMe', 'Codex'), 'AI Agent',
+            bot_name IN ('OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'Google-CloudVertexBot', 'Amazon-SearchBot', 'YouBot', 'Meta-WebIndexer', 'GrokBot'), 'AI Indexing',
+            bot_name IN ('GPTBot', 'ClaudeBot', 'Anthropic-AI', 'Google-Extended', 'Bytespider', 'CCBot', 'Amazonbot', 'Cohere-AI', 'Meta-ExternalAgent', 'xAI-Bot', 'MistralBot', 'Together-Bot', 'Webzio-Extended', 'AI21Bot'), 'AI Training',
+            bot_name IN ('GoogleOther', 'Storebot-Google', 'Googlebot-Image', 'Googlebot-Video', 'Googlebot-News', 'Googlebot', 'Bingbot', 'DuckDuckBot', 'YandexBot', 'Applebot', 'Baiduspider', 'PetalBot', 'Yahoo Slurp'), 'Search Indexing',
+            'Other') AS category,
+        {% if defined(dimension) and dimension == 'page' %}
+        toUInt64(1) AS hits,
+        page_path,
+        {% else %}
+        visits AS hits,
+        pages,
+        {% end %}
+        day BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}} AS in_cur,
+        day BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}} AS in_prev
+    FROM
+    {% if defined(dimension) and dimension == 'page' %}
+        (SELECT toDate(visited_at) AS day, * FROM ai_traffic_events
+         WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+           AND (toDate(visited_at) BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+                OR toDate(visited_at) BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}}))
+    {% else %}
+        (SELECT date AS day, * FROM ai_traffic_daily
+         WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+           AND (date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+                OR date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}}))
+    {% end %}
+    WHERE bot_verification != 'spoofed'
+      {% if defined(platform) %} AND bot_platform = {{String(platform)}} {% end %}
+      {% if defined(visitor_type) %} AND visitor_type = {{String(visitor_type)}} {% end %}
+
+NODE ai_traffic_dim_periods
+SQL >
+    %
+    SELECT
+        dim,
+        countIf(in_cur) AS cur_rows,
+        toUInt64(sumIf(hits, in_cur AND visitor_type = 'bot')) AS c_bot,
+        toUInt64(sumIf(hits, in_cur AND visitor_type = 'human')) AS c_human,
+        toUInt64(sumIf(hits, in_cur)) AS c_total,
+        toString(anyIf(category, in_cur)) AS bot_type_any,
+        toString(anyIf(bot_name, in_cur)) AS bot_name_any,
+        {% if defined(dimension) and dimension == 'page' %}
+        uniqIf(page_path, in_cur AND visitor_type = 'bot') AS c_bot_pages,
+        {% else %}
+        uniqMergeIf(pages, in_cur AND visitor_type = 'bot') AS c_bot_pages,
+        {% end %}
+        toUInt64(sumIf(hits, in_prev AND visitor_type = 'bot')) AS p_bot_sum,
+        toUInt64(sumIf(hits, in_prev AND visitor_type = 'human')) AS p_human_sum,
+        toUInt64(sumIf(hits, in_prev)) AS p_total_sum
+    FROM ai_traffic_dim_rows
+    GROUP BY dim
+    HAVING cur_rows > 0
+
+NODE ai_traffic_dim_out
+SQL >
+    %
+    SELECT
+        dim, bot, human, total, bot_type, bot_name, bot_pages, bot_change, human_change, total_change,
+        p_bot, p_human, p_total, total_rows
+    FROM
+    (
+        SELECT
+            dim, c_bot AS bot, c_human AS human, c_total AS total,
+            bot_type_any AS bot_type, bot_name_any AS bot_name, c_bot_pages AS bot_pages,
+            p_bot_sum AS p_bot, p_human_sum AS p_human, p_total_sum AS p_total,
+            round(if(p_bot_sum > 0, 100 * (c_bot - p_bot_sum) / p_bot_sum, NULL), 2) AS bot_change,
+            round(if(p_human_sum > 0, 100 * (c_human - p_human_sum) / p_human_sum, NULL), 2) AS human_change,
+            round(if(p_total_sum > 0, 100 * (c_total - p_total_sum) / p_total_sum, NULL), 2) AS total_change,
+            count() OVER () AS total_rows
+        FROM ai_traffic_dim_periods
+    )
+    ORDER BY total DESC
+    LIMIT {{Int32(limit, 50)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

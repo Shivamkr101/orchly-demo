@@ -1,0 +1,11 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@plugin '@tailwindcss/typography';
+
+@source '../../node_modules/streamdown/dist/**/*.{js,mjs}';
+
+@import '../styles/theme.css';
+@import '../styles/base.css';
+@import '../styles/motion.css';
+@import '../styles/editor.css';
+@import '../styles/brand.css';

@@ -1,0 +1,114 @@
+DESCRIPTION >
+    Shopping brand rankings: every brand's visibility, share of voice and average card position within
+    each topic, platform or prompt (`dimension`), for the selected window and the previous one, in one
+    request. Feeds the Shopping Brands tab's Top Visible Brands card (the same card and payload shape as
+    AI Visibility's brand_rankings).
+
+    Visibility = shopping answers in the group showing the brand's products / shopping answers in the
+    group (the Brands tab's definition). Share of voice = the brand's product cards / all product cards in
+    the group, Unbranded included in the denominator. Every brand comes back (carousel brands are often
+    discovered, not tracked); lib/shopping/brand-rankings.ts keeps the tracked brands plus the most
+    visible others. Every group with a shopping answer comes back, including groups with no brand.
+
+    topic and platform read the daily rollups; prompt reads raw events (the rollups carry no prompt_id).
+
+TOKEN "dashboard_read" READ
+
+NODE group_brand
+SQL >
+    %
+    {% if defined(dimension) and dimension == 'prompt' %}
+    SELECT
+        toString(prompt_id) AS grp,
+        brand_id,
+        argMax(brand_name, event_time) AS brand_name,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS ewb,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS ewb_prev,
+        avgIf(position, position > 0 AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS pos,
+        avgIf(position, position > 0 AND toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS pos_prev,
+        countIf(toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS cards,
+        countIf(toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS cards_prev
+    FROM events_shopping_products
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND ((toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY grp, brand_id
+    {% else %}
+    SELECT
+        {% if defined(dimension) and dimension == 'platform' %} toString(platform) {% else %} toString(topic_id) {% end %} AS grp,
+        brand_id,
+        argMaxMerge(brand_name) AS brand_name,
+        uniqMergeIf(executions_with_brand, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS ewb,
+        uniqMergeIf(executions_with_brand, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS ewb_prev,
+        avgIfMergeIf(avg_position, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS pos,
+        avgIfMergeIf(avg_position, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS pos_prev,
+        countMergeIf(product_rows, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS cards,
+        countMergeIf(product_rows, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS cards_prev
+    FROM scoped_shopping_brand_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY grp, brand_id
+    {% end %}
+
+NODE with_totals
+SQL >
+    SELECT
+        *,
+        sum(cards) OVER (PARTITION BY grp) AS grp_cards,
+        sum(cards_prev) OVER (PARTITION BY grp) AS grp_cards_prev
+    FROM group_brand
+
+NODE group_executions
+DESCRIPTION >
+    Shopping answers per group, both windows: the visibility denominator.
+SQL >
+    %
+    {% if defined(dimension) and dimension == 'prompt' %}
+    SELECT
+        toString(prompt_id) AS grp,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS total,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS total_prev
+    FROM events_shopping_products
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND ((toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY grp
+    {% else %}
+    SELECT
+        {% if defined(dimension) and dimension == 'platform' %} toString(platform) {% else %} toString(topic_id) {% end %} AS grp,
+        uniqMergeIf(shopping_executions, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS total,
+        uniqMergeIf(shopping_executions, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS total_prev
+    FROM scoped_shopping_signals_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY grp
+    {% end %}
+
+NODE shopping_brand_rankings_endpoint
+SQL >
+    SELECT
+        e.grp AS grp,
+        e.total AS total,
+        e.total_prev AS total_prev,
+        toString(b.brand_id) AS brand_id,
+        b.brand_name AS brand_name,
+        b.ewb AS executions_with_brand,
+        b.ewb_prev AS executions_with_brand_prev,
+        b.cards AS cards,
+        round(b.pos, 2) AS position,
+        round(b.pos_prev, 2) AS position_prev,
+        round(100 * b.cards / nullIf(b.grp_cards, 0), 2) AS share_of_voice,
+        round(100 * b.cards_prev / nullIf(b.grp_cards_prev, 0), 2) AS share_of_voice_prev
+    FROM group_executions AS e
+    LEFT JOIN with_totals AS b ON b.grp = e.grp
+    WHERE e.total > 0 OR e.total_prev > 0
+
+TYPE endpoint

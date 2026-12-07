@@ -1,0 +1,91 @@
+DESCRIPTION >
+    Citation source drawer (one domain, or one URL when `url` is given) in one request. Replaces
+    source_overview + source_daily + citations_pages + executions_timeseries, and the 5,000-row
+    source_executions download the route used only to count prompts and platforms.
+
+    Rows are tagged by `section`:
+      overview  citations, execs (distinct citing executions), url_count, first_seen, last_seen,
+                source_type, content_type (dominant)
+      prompts   n = distinct prompts among the source-citing executions
+      platform  k=platform, n = source-citing executions on it
+      day       k=day, execs = executions citing the source that day, citations
+      exec_day  k=day, n = all executions that day (the share denominator)
+      page      k=url: title, content_type, source_type, citations (the domain's cited URLs, top 1000)
+
+TOKEN "dashboard_read" READ
+
+NODE ss_citing
+SQL >
+    %
+    SELECT execution_id, prompt_id, platform, event_time
+    FROM events_executions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND status = 'completed'
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      AND execution_id IN (
+        SELECT execution_id FROM events_citations
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) {% end %}
+          AND source_domain = {{String(domain, '', required=True)}}
+          {% if defined(url) %} AND url = {{String(url)}} {% end %}
+          AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      )
+
+NODE source_summary_node
+SQL >
+    %
+    SELECT 'overview' AS section, '' AS k, '' AS title,
+        toString(topK(1)(source_type)[1]) AS source_type, toString(topK(1)(content_type)[1]) AS content_type,
+        count() AS citations, uniqExact(execution_id) AS execs, uniqExact(url) AS url_count, toUInt64(0) AS n,
+        toString(min(event_time)) AS first_seen, toString(max(event_time)) AS last_seen
+    FROM events_citations
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) {% end %}
+      AND source_domain = {{String(domain, '', required=True)}}
+      {% if defined(url) %} AND url = {{String(url)}} {% end %}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    UNION ALL
+    SELECT 'prompts', '', '', '', '', toUInt64(0), toUInt64(0), toUInt64(0), uniqExact(prompt_id), '', '' FROM ss_citing
+    UNION ALL
+    SELECT 'platform', toString(platform), '', '', '', toUInt64(0), toUInt64(0), toUInt64(0), count(), '', '' FROM ss_citing GROUP BY platform
+    UNION ALL
+    SELECT 'day', toString(toDate(event_time)), '', '', '', count(), uniqExact(execution_id), toUInt64(0), toUInt64(0), '', ''
+    FROM events_citations
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) {% end %}
+      AND source_domain = {{String(domain, '', required=True)}}
+      {% if defined(url) %} AND url = {{String(url)}} {% end %}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY toDate(event_time)
+    UNION ALL
+    SELECT 'exec_day', toString(day), '', '', '', toUInt64(0), toUInt64(0), toUInt64(0), toUInt64(uniqMerge(executions)), '', ''
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY day
+    UNION ALL
+    SELECT * FROM (
+        SELECT 'page', url, any(title), toString(any(source_type)), toString(any(content_type)), count() AS c, toUInt64(0), toUInt64(0), toUInt64(0), '', ''
+        FROM events_citations
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) {% end %}
+          AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+          {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+          AND source_domain = {{String(domain, '', required=True)}}
+        GROUP BY url
+        ORDER BY c DESC, url
+        LIMIT 1000
+    )
+
+TYPE endpoint

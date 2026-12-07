@@ -1,0 +1,25 @@
+DESCRIPTION >
+    gsc_facts -> gsc_facts_by_page at insert time: the same rows, sorted by page, with the page key
+    computed once. See the datasource for why, and for the deletes this cannot follow. The page key
+    rule is the one page_daily_copy uses: keep them identical.
+
+NODE mv_gsc_facts_by_page_node
+SQL >
+    SELECT
+        workspace_id,
+        site_url,
+        ifNull(nullIf(replaceRegexpOne(replaceRegexpAll(lower(path(page)), '/+', '/'), '(.)/$', '\\1'), ''), '/') AS path_norm,
+        domainWithoutWWW(lower(page)) AS host,
+        date,
+        query,
+        page,
+        country,
+        device,
+        clicks,
+        impressions,
+        sum_position,
+        ingested_at
+    FROM gsc_facts
+
+TYPE materialized
+DATASOURCE gsc_facts_by_page

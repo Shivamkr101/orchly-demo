@@ -1,0 +1,123 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Site Health crawl facts — one row per URL per crawl. This is the big one and the reason the
+    audit is not a pure Postgres feature.
+
+    Sizing: at 1,000 customers (700 sites at ~1k URLs, 250 at ~10k, 50 at ~100k) the fleet tracks
+    ~8.2M URLs, and at 14 crawls retained that is ~115M rows. In Postgres the size (~70-90GB with a
+    GIN index on the failed-checks array) is survivable but the CHURN is not: a weekly cadence
+    appends 8.2M rows and deletes 8.2M rows every week, autovacuum falls behind, and the bloat
+    degrades every other query in a database that already pays ~320ms per call. Here it is 3-6GB,
+    retention is a partition drop, and there is no vacuum.
+
+    THE DESIGN CHOICE THAT MATTERS: there is no per-check row. 261 checks x N URLs would be
+    hundreds of millions of rows per crawl. Failures live in failed_checks as an array and their
+    measured values in check_values, so a crawl of 96,412 URLs writes 96,412 rows. failed_checks is
+    Array(LowCardinality(String)) over 261 possible values, which compresses to almost nothing and
+    makes hasAny(['R-064']) a fast columnar scan — strictly better than the GIN index it replaces.
+
+    `extras` is a JSON blob of the fields checks need that do not each earn a column: titles,
+    descriptions, heading levels, hreflang pairs, the signals block. They are read back one issue at
+    a time in the UI and are never aggregated over, so giving each its own column would widen a
+    115M-row table for values nothing ever groups by. Anything a query GROUPs or FILTERs on gets a
+    real column; anything only ever displayed travels in here.
+
+    PAGE FACTS AS COLUMNS (Sep 2026). host + path (the page key shared with Pages, page_daily and
+    page_content, docs/features/page-360.md), title, description, H1s, the heading outline, word count,
+    links in and out, images, schema types, dates, response time, size, the page's own health score,
+    its failures by severity and the content analysis are columns now. Pages filters and joins on
+    them, and the page drawer and agents read one page at a time, which the blob made impossible:
+    nothing read it back. `extras` keeps only what the checks alone need.
+
+    NO url_id. A URL's identity is url_hash = sha256(site_id, normalised_url) truncated to 16 hex
+    characters, stable across crawls by construction. A surrogate key would have meant an 8.2M-row
+    Postgres table, an index, and a lookup on the write path of every row here, to save bytes that
+    columnar compression on repeated path prefixes gives back for free.
+
+    url_hash and content_hash are String, not UInt64, and that is deliberate rather than lazy. They
+    are produced in JavaScript and travel through JSON, and JavaScript cannot represent a 64-bit
+    integer exactly — a UInt64 identity would be one accidental Number() away from silently
+    colliding two different URLs. The first ingest attempt declared UInt64 against hex-string
+    values and quarantined every row, which is the cheap version of that lesson. Eight extra bytes
+    on the last component of a sort key already led by two UUIDs is not worth a precision bug.
+
+    Sorting key leads with workspace_id so every query touches one customer's contiguous block:
+    tenant isolation and query performance come from the same decision.
+
+    Retention is 400 days, not a crawl count, because a TTL cannot count crawls. At the default
+    monthly cadence that is ~13 crawls, which is the "keep 14" intent. A site on weekly keeps more
+    history than it strictly needs, which is a rounding error here and would not have been in
+    Postgres — that asymmetry is the point of the split.
+
+    Idempotency: a retried crawl deletes its own (workspace_id, site_id, crawl_id) slice via the
+    Datasources delete API before re-ingesting, the same pattern gsc_facts and ai_traffic_events use.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `site_id` UUID `json:$.site_id`,
+    `crawl_id` UInt64 `json:$.crawl_id`,
+    `crawl_started_at` DateTime `json:$.crawl_started_at`,
+
+    `url_hash` String `json:$.url_hash`,
+    `url` String `json:$.url`,
+    `path_1` LowCardinality(String) `json:$.path_1`,
+    `path_2` String `json:$.path_2`,
+    `host` LowCardinality(String) `json:$.host` DEFAULT '',
+    `path` String `json:$.path` DEFAULT '',
+
+    `status_code` UInt16 `json:$.status_code`,
+    `redirect_target` String `json:$.redirect_target`,
+    `redirect_hops` UInt8 `json:$.redirect_hops`,
+    `content_type` LowCardinality(String) `json:$.content_type`,
+
+    `content_hash` String `json:$.content_hash`,
+    `raw_word_count` UInt32 `json:$.raw_word_count`,
+    `rendered_word_count` UInt32 `json:$.rendered_word_count`,
+    `raw_link_count` UInt32 `json:$.raw_link_count`,
+    `rendered_link_count` UInt32 `json:$.rendered_link_count`,
+
+    `canonical` String `json:$.canonical`,
+    `robots_directives` String `json:$.robots_directives`,
+    `indexable` UInt8 `json:$.indexable`,
+
+    `depth` UInt16 `json:$.depth`,
+    `in_degree` UInt32 `json:$.in_degree`,
+    `internal_authority` Float32 `json:$.internal_authority`,
+    `discovered_via` Array(LowCardinality(String)) `json:$.discovered_via[:]`,
+
+    `title` String `json:$.title` DEFAULT '',
+    `meta_description` String `json:$.meta_description` DEFAULT '',
+    `h1` String `json:$.h1` DEFAULT '',
+    `h1_count` UInt16 `json:$.h1_count` DEFAULT 0,
+    `headings` String `json:$.headings` DEFAULT '',
+    `word_count` UInt32 `json:$.word_count` DEFAULT 0,
+    `schema_types` Array(LowCardinality(String)) `json:$.schema_types[:]` DEFAULT [],
+    `links_internal` UInt32 `json:$.links_internal` DEFAULT 0,
+    `links_external` UInt32 `json:$.links_external` DEFAULT 0,
+    `images_total` UInt16 `json:$.images_total` DEFAULT 0,
+    `images_missing_alt` UInt16 `json:$.images_missing_alt` DEFAULT 0,
+    `response_time_ms` UInt32 `json:$.response_time_ms` DEFAULT 0,
+    `bytes` UInt32 `json:$.bytes` DEFAULT 0,
+    `lang` LowCardinality(String) `json:$.lang` DEFAULT '',
+    `published_at` Nullable(DateTime) `json:$.published_at`,
+    `modified_at` Nullable(DateTime) `json:$.modified_at`,
+    `health_score` Int16 `json:$.health_score` DEFAULT -1,
+    `page_scores` String `json:$.page_scores` DEFAULT '',
+    `pagespeed` String `json:$.pagespeed` DEFAULT '',
+    `issues_critical` UInt16 `json:$.issues_critical` DEFAULT 0,
+    `issues_warning` UInt16 `json:$.issues_warning` DEFAULT 0,
+    `issues_observation` UInt16 `json:$.issues_observation` DEFAULT 0,
+    `analysis` String `json:$.analysis` DEFAULT '',
+
+    `failed_checks` Array(LowCardinality(String)) `json:$.failed_checks[:]`,
+    `check_values` String `json:$.check_values`,
+    `extras` String `json:$.extras`,
+
+    `fetched_at` DateTime `json:$.fetched_at`,
+    `ingested_at` DateTime `json:$.ingested_at`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(crawl_started_at)"
+ENGINE_SORTING_KEY "workspace_id, site_id, crawl_id, url_hash"
+ENGINE_TTL "crawl_started_at + toIntervalDay(400)"

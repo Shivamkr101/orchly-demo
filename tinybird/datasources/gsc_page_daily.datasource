@@ -1,0 +1,32 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Search Console per (date, page), fetched with dimensions [date, page] only.
+
+    Why a third GSC table: gsc_facts is the [date, query, page, country, device] cube, and Google drops
+    anonymised queries from any query-level response. Summing that cube per page loses those clicks, often
+    about half of a small site's total. A page-only
+    request keeps them, and matches Search Console's own Pages report. Pages reads this; the cube
+    stays the source for anything keyed by query.
+
+    Impressions here count per page, so their sum across pages exceeds the property total (one search
+    showing two of your pages is two page impressions). That is how GSC reports pages too.
+
+    Written by the GSC sync next to gsc_facts and committed per (site, date) in slice_commits; readers
+    keep only the committed version, so a re-sync is authoritative. sum_position = position *
+    impressions, as in gsc_facts.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `site_url` LowCardinality(String) `json:$.site_url`,
+    `date` Date `json:$.date`,
+    `page` String `json:$.page`,
+    `clicks` UInt32 `json:$.clicks`,
+    `impressions` UInt32 `json:$.impressions`,
+    `sum_position` Float64 `json:$.sum_position`,
+    `ingested_at` DateTime `json:$.ingested_at`
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "ingested_at"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, site_url, date, page"

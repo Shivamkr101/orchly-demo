@@ -1,0 +1,31 @@
+DESCRIPTION >
+    AI-traffic KPI totals (bot/human/total visits + unique pages/visitors, spoofed bots excluded and counted
+    separately) for the current + previous period, from the ai_traffic_daily rollup.
+    Pass the full window prev_date_from..date_to; rows are bucketed into 'current'/'previous'.
+
+TOKEN "dashboard_read" READ
+
+NODE agg
+SQL >
+    %
+    SELECT
+        multiIf(date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}, 'current', 'previous') AS period,
+        -- Spoofed bots are left out of every figure and counted on their own, so the page can say
+        -- how many it dropped.
+        sumIf(visits, visitor_type = 'bot' AND bot_verification != 'spoofed') AS bot_visits,
+        sumIf(visits, visitor_type = 'human') AS human_visits,
+        sumIf(visits, bot_verification != 'spoofed') AS total_visits,
+        uniqMergeIf(pages, bot_verification != 'spoofed') AS unique_pages,
+        uniqMergeIf(visitors, bot_verification != 'spoofed') AS unique_visitors,
+        sumIf(visits, bot_verification = 'spoofed') AS spoofed_visits
+    FROM ai_traffic_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(platform) %} AND bot_platform = {{String(platform)}} {% end %}
+    GROUP BY period
+
+NODE out
+SQL >
+    SELECT period, bot_visits, human_visits, total_visits, unique_pages, unique_visitors, spoofed_visits FROM agg
+
+TYPE endpoint

@@ -1,0 +1,20 @@
+DESCRIPTION >
+    SEO Research: the keywords of one or more fetches (a seed's overview or idea list).
+    GLOBAL public SEO data: workspace_id is required (every read is tied to a signed-in member) but
+    does not filter, because these rows belong to no workspace. Reads name exact fetch_ids from
+    Postgres seo_coverage, so a part-written fetch is never served.
+
+TOKEN "dashboard_read" READ
+
+NODE seo_keywords_by_fetch_node
+SQL >
+    %
+    SELECT fetch_id, seed, source, keyword, volume, cpc, competition, difficulty, intent, trend, trend_end, serp_features
+    FROM seo_keywords
+    WHERE {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} != ''
+      AND market = {{String(market, required=True)}}
+      AND fetch_id IN (SELECT arrayJoin(arrayMap(x -> toUUIDOrZero(x), {{Array(fetch_ids, 'String', required=True)}})))
+    ORDER BY volume DESC NULLS LAST, keyword
+    LIMIT {{Int32(limit, 1000)}}
+
+TYPE endpoint

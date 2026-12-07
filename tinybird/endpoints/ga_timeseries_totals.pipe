@@ -1,0 +1,44 @@
+DESCRIPTION >
+    GA4 daily time-series for the top chart, from the EXACT daily totals (ga_breakdowns_daily dimension='total').
+    Used when NO cross-dimension filter is active. granularity = day | week | month.
+
+TOKEN "dashboard_read" READ
+
+NODE ga_timeseries_totals_agg
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(date)
+        {% elif defined(granularity) and granularity == 'week' %} toMonday(date)
+        {% else %} date {% end %} AS bucket,
+        sum(sessions) AS sessions_sum,
+        sum(active_users) AS users_sum,
+        sum(screen_page_views) AS views_sum,
+        sum(engaged_sessions) AS engaged_sum,
+        sum(user_engagement_duration) AS dur_sum,
+        sum(key_events) AS conv_sum,
+        sum(total_revenue) AS rev_sum
+    FROM ga_breakdowns_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND property_id = {{String(property_id, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_breakdowns_daily' AND source_key = {{String(property_id, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_breakdowns_daily' AND source_key = {{String(property_id, required=True)}}))
+      AND dimension = 'total'
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+    GROUP BY bucket
+
+NODE ga_timeseries_totals_out
+SQL >
+    SELECT
+        bucket,
+        sessions_sum AS sessions,
+        users_sum AS users,
+        views_sum AS views,
+        conv_sum AS conversions,
+        rev_sum AS revenue,
+        round(if(sessions_sum > 0, dur_sum / sessions_sum, 0), 1) AS avg_session_duration,
+        round(if(sessions_sum > 0, engaged_sum / sessions_sum, 0), 4) AS engagement_rate
+    FROM ga_timeseries_totals_agg
+    ORDER BY bucket
+
+TYPE endpoint

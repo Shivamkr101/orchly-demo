@@ -1,0 +1,89 @@
+DESCRIPTION >
+    GA4 per-dimension table from the sliceable cube (ga_traffic_daily). Used when a cross-dimension filter is
+    active (so the table is consistent with the other filters). `dimension` is the GROUP BY column
+    (page | source | medium | channel | country | device). Additive metrics exact; users summed daily.
+
+TOKEN "dashboard_read" READ
+
+NODE ga_dimension_facts_cur
+SQL >
+    %
+    SELECT {{column(dimension, 'page')}} AS dim,
+        sum(sessions) AS sessions_sum, sum(active_users) AS users_sum, sum(screen_page_views) AS views_sum,
+        sum(key_events) AS conv_sum, sum(total_revenue) AS rev_sum
+    FROM ga_traffic_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND property_id = {{String(property_id, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_traffic_daily' AND source_key = {{String(property_id, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_traffic_daily' AND source_key = {{String(property_id, required=True)}}))
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(channel) %} AND channel IN {{Array(channel, 'String')}} {% end %}
+      {% if defined(medium) %} AND medium IN {{Array(medium, 'String')}} {% end %}
+      {% if defined(source_in) %} AND source IN {{Array(source_in, 'String')}} {% end %}
+      {% if defined(source_eq) %} AND source = {{String(source_eq)}} {% end %}
+      {% if defined(source_contains) %} AND positionCaseInsensitiveUTF8(source, {{String(source_contains)}}) > 0 {% end %}
+      {% if defined(page_eq) %} AND page = {{String(page_eq)}} {% end %}
+      {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+    GROUP BY dim
+
+NODE ga_dimension_facts_prev
+SQL >
+    %
+    SELECT {{column(dimension, 'page')}} AS dim,
+        sum(sessions) AS sessions_sum, sum(active_users) AS users_sum, sum(screen_page_views) AS views_sum,
+        sum(key_events) AS conv_sum, sum(total_revenue) AS rev_sum
+    FROM ga_traffic_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND property_id = {{String(property_id, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_traffic_daily' AND source_key = {{String(property_id, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_traffic_daily' AND source_key = {{String(property_id, required=True)}}))
+      AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(channel) %} AND channel IN {{Array(channel, 'String')}} {% end %}
+      {% if defined(medium) %} AND medium IN {{Array(medium, 'String')}} {% end %}
+      {% if defined(source_in) %} AND source IN {{Array(source_in, 'String')}} {% end %}
+      {% if defined(source_eq) %} AND source = {{String(source_eq)}} {% end %}
+      {% if defined(source_contains) %} AND positionCaseInsensitiveUTF8(source, {{String(source_contains)}}) > 0 {% end %}
+      {% if defined(page_eq) %} AND page = {{String(page_eq)}} {% end %}
+      {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+    GROUP BY dim
+
+NODE ga_dimension_facts_joined
+SQL >
+    %
+    SELECT dim, sessions, users, views, conversions, revenue,
+        sessions_change, users_change, views_change, conversions_change, revenue_change, total_rows
+    FROM
+    (
+        SELECT *,
+            multiIf(
+                {{String(sort_metric, 'sessions')}} = 'users', toFloat64(users),
+                {{String(sort_metric, 'sessions')}} = 'views', toFloat64(views),
+                {{String(sort_metric, 'sessions')}} = 'conversions', toFloat64(conversions),
+                {{String(sort_metric, 'sessions')}} = 'revenue', revenue,
+                toFloat64(sessions)
+            ) AS sort_value,
+            count() OVER () AS total_rows
+        FROM
+        (
+            SELECT
+                c.dim AS dim,
+                c.sessions_sum AS sessions, c.users_sum AS users, c.views_sum AS views,
+                c.conv_sum AS conversions, c.rev_sum AS revenue,
+                round(if(p.sessions_sum > 0, 100 * (c.sessions_sum - p.sessions_sum) / p.sessions_sum, NULL), 2) AS sessions_change,
+                round(if(p.users_sum > 0, 100 * (c.users_sum - p.users_sum) / p.users_sum, NULL), 2) AS users_change,
+                round(if(p.views_sum > 0, 100 * (c.views_sum - p.views_sum) / p.views_sum, NULL), 2) AS views_change,
+                round(if(p.conv_sum > 0, 100 * (c.conv_sum - p.conv_sum) / p.conv_sum, NULL), 2) AS conversions_change,
+                round(if(p.rev_sum > 0, 100 * (c.rev_sum - p.rev_sum) / p.rev_sum, NULL), 2) AS revenue_change
+            FROM ga_dimension_facts_cur c
+            LEFT JOIN ga_dimension_facts_prev p USING (dim)
+        )
+    )
+    ORDER BY sort_value {% if defined(sort_dir) and sort_dir == 'asc' %} ASC {% else %} DESC {% end %} NULLS LAST
+    LIMIT {{Int32(limit, 25)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

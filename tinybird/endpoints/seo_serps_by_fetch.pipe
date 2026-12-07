@@ -1,0 +1,21 @@
+DESCRIPTION >
+    SEO Research: one live Google results page (organic results, AI Overview sources, questions).
+    GLOBAL public SEO data: workspace_id is required (every read is tied to a signed-in member) but
+    does not filter, because these rows belong to no workspace. Reads name exact fetch_ids from
+    Postgres seo_coverage, so a part-written fetch is never served.
+
+TOKEN "dashboard_read" READ
+
+NODE seo_serps_by_fetch_node
+SQL >
+    %
+    SELECT fetch_id, keyword, type, position, url, domain, title
+    FROM seo_serps
+    WHERE {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} != ''
+      AND market = {{String(market, required=True)}}
+      AND keyword = {{String(keyword, required=True)}}
+      AND fetch_id IN (SELECT arrayJoin(arrayMap(x -> toUUIDOrZero(x), {{Array(fetch_ids, 'String', required=True)}})))
+    ORDER BY type, position
+    LIMIT 200
+
+TYPE endpoint

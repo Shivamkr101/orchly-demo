@@ -1,0 +1,26 @@
+DESCRIPTION >
+    Citations tab: top cited source domains over a period. Optionally scoped to one brand
+    (brand_id = the brand whose citations you want) and/or platform/topic.
+
+TOKEN "dashboard_read" READ
+
+NODE top_sources_node
+SQL >
+    %
+    SELECT
+        source_domain,
+        countMerge(citation_rows) AS citations,
+        uniqMerge(executions_with_citation) AS executions,
+        round(avgMerge(avg_position), 2) AS avg_position,
+        sumMerge(primary_citations) AS primary_citations
+    FROM scoped_citations_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(brand_id) %} AND brand_id = {{String(brand_id)}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY source_domain
+    ORDER BY citations DESC
+    LIMIT {{Int32(limit, 50)}}
+
+TYPE endpoint

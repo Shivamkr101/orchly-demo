@@ -1,0 +1,62 @@
+DESCRIPTION >
+    One-off: commits the slices written before slice_commits existed, so every GSC and GA4 slice has a
+    commit and readers stop needing their "no commit yet" fallback for old data. Run on demand, never
+    scheduled, AFTER the app that writes commits is live, with `before` set to that app deploy's time
+    (UTC, 'YYYY-MM-DD HH:MM:SS'):
+
+        tb --cloud copy run slice_commits_backfill --param before='2026-10-01 12:00:00' --wait
+
+    Why `before`: rows written after the new app went live belong to syncs that commit themselves, and a
+    sync still in flight has rows nobody has committed yet. Taking max(ingested_at) over those would
+    commit a half-written slice. Before the new app, every sync deleted its slice before appending, so
+    each old slice holds one version (measured 29 Sep 2026: 0 of 6,670 gsc_facts slices, 0 of 6,889
+    gsc_totals_daily and 0 of 7,989 gsc_page_daily hold more than one ingested_at; one GA4 slice holds
+    two identical copies, and committing the newer one fixes its double count).
+
+    Running it twice is harmless: a slice's readers take max(version), so a repeated or older legacy
+    commit never hides a newer real one. committed_at is the version itself, so page_daily_copy only
+    sees slices written in its lookback window as dirty, as it did before.
+
+NODE slice_commits_backfill_node
+SQL >
+    %
+    SELECT workspace_id, 'gsc_facts' AS datasource, toString(site_url) AS source_key, date,
+        max(ingested_at) AS version, toUInt32(count()) AS rows, max(ingested_at) AS committed_at
+    FROM gsc_facts
+    WHERE ingested_at < {{DateTime(before, required=True)}}
+      {% if defined(workspace_id) %} AND workspace_id = {{String(workspace_id)}} {% end %}
+    GROUP BY workspace_id, site_url, date
+    UNION ALL
+    SELECT workspace_id, 'gsc_totals_daily', toString(site_url), date, max(ingested_at), toUInt32(count()), max(ingested_at)
+    FROM gsc_totals_daily
+    WHERE ingested_at < {{DateTime(before, required=True)}}
+      {% if defined(workspace_id) %} AND workspace_id = {{String(workspace_id)}} {% end %}
+    GROUP BY workspace_id, site_url, date
+    UNION ALL
+    SELECT workspace_id, 'gsc_page_daily', toString(site_url), date, max(ingested_at), toUInt32(count()), max(ingested_at)
+    FROM gsc_page_daily
+    WHERE ingested_at < {{DateTime(before, required=True)}}
+      {% if defined(workspace_id) %} AND workspace_id = {{String(workspace_id)}} {% end %}
+    GROUP BY workspace_id, site_url, date
+    UNION ALL
+    SELECT workspace_id, 'ga_traffic_daily', toString(property_id), date, max(ingested_at), toUInt32(count()), max(ingested_at)
+    FROM ga_traffic_daily
+    WHERE ingested_at < {{DateTime(before, required=True)}}
+      {% if defined(workspace_id) %} AND workspace_id = {{String(workspace_id)}} {% end %}
+    GROUP BY workspace_id, property_id, date
+    UNION ALL
+    SELECT workspace_id, 'ga_events_daily', toString(property_id), date, max(ingested_at), toUInt32(count()), max(ingested_at)
+    FROM ga_events_daily
+    WHERE ingested_at < {{DateTime(before, required=True)}}
+      {% if defined(workspace_id) %} AND workspace_id = {{String(workspace_id)}} {% end %}
+    GROUP BY workspace_id, property_id, date
+    UNION ALL
+    SELECT workspace_id, 'ga_breakdowns_daily', toString(property_id), date, max(ingested_at), toUInt32(countIf(dimension = 'page')), max(ingested_at)
+    FROM ga_breakdowns_daily
+    WHERE ingested_at < {{DateTime(before, required=True)}}
+      {% if defined(workspace_id) %} AND workspace_id = {{String(workspace_id)}} {% end %}
+    GROUP BY workspace_id, property_id, date
+
+TYPE COPY
+TARGET_DATASOURCE slice_commits
+COPY_MODE append

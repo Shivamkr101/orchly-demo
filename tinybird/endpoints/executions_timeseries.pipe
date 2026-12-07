@@ -1,0 +1,29 @@
+DESCRIPTION >
+    Total executions per day (brand-agnostic denominator for visibility/mention-rate trends).
+
+TOKEN "dashboard_read" READ
+
+NODE executions_timeseries_node
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %}
+            toStartOfMonth(day)
+        {% elif defined(granularity) and granularity == 'week' %}
+            toStartOfWeek(day, 1)
+        {% else %}
+            day
+        {% end %} AS bucket,
+        uniqMerge(executions) AS total_executions,
+        sumMerge(completed) AS completed_executions,
+        countMerge(runs) AS runs,
+        sumMerge(total_brand_mentions) AS total_brand_mentions
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY bucket
+    ORDER BY bucket
+
+TYPE endpoint

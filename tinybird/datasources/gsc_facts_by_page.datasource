@@ -1,0 +1,43 @@
+DESCRIPTION >
+    gsc_facts again, sorted by page instead of by date: one row per (date, query, page, country,
+    device), same columns, plus the page key computed once at insert. For readers that ask about one
+    page (page_queries): gsc_facts is sorted (workspace, site, date, query, page...), so one page over
+    a year there is a scan of every row in the window with a regex on each (seconds and millions of
+    rows on a busy site). Here it is one narrow key range per month.
+
+    path_norm is the page key pages and page_daily_copy use: the path lowercased, repeated slashes
+    collapsed, trailing slash dropped ("/" stays "/"), no query or fragment. host is the page's host
+    without "www.". Keep the rule identical to page_daily_copy.
+
+    Filled by mv_gsc_facts_by_page on every gsc_facts insert, and once by the gsc_facts_by_page_backfill
+    copy for rows written before that view existed. ReplacingMergeTree on gsc_facts' own key and
+    version, so a row sent by both collapses to one on merge.
+
+    The view copies ingested_at, so a re-synced day lands here as the same new version it has in
+    gsc_facts, and readers keep only gsc_facts' committed version from slice_commits (datasource
+    'gsc_facts'). Nothing is deleted here or in gsc_facts; a combo Google stopped returning exists
+    only in an older version and is not read.
+
+    index_granularity 1024 because a page is a few thousand rows per month: with the default 8192 a
+    one-page read over a year was 80% neighbouring pages (measured 209k rows read for 7k rows).
+
+SCHEMA >
+    `workspace_id` UUID,
+    `site_url` LowCardinality(String),
+    `path_norm` String,
+    `host` LowCardinality(String),
+    `date` Date,
+    `query` String,
+    `page` String,
+    `country` LowCardinality(String),
+    `device` LowCardinality(String),
+    `clicks` UInt32,
+    `impressions` UInt32,
+    `sum_position` Float64,
+    `ingested_at` DateTime
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "ingested_at"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, site_url, path_norm, date, query, page, country, device"
+ENGINE_SETTINGS "index_granularity=1024"

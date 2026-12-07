@@ -1,0 +1,42 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Brand mention / visibility events (one row per detected brand per execution).
+    IDENTITY = brand_id (canonical UUID resolved in Postgres at ingest), the 2nd sort-key column,
+    so ANY brand (own / competitor / discovered) is equally fast and aliases roll up to one brand.
+    Role (own vs competitor) lives in Postgres. detected_name/detected_domain are the raw, NON-identity
+    strings the detector saw (kept for audit/enrichment only).
+    mention_type = named_recommendation | passing_reference | comparison (prominence).
+    platform / country / event_time are denormalized from the execution at ingest.
+    Publisher must send rank / first_position = 0 when unknown (non-nullable for sort-key safety).
+
+SCHEMA >
+    `execution_id` UUID `json:$.execution_id`,
+    `workspace_id` UUID `json:$.workspace_id`,
+    `topic_id` UUID `json:$.topic_id`,
+    `prompt_id` UUID `json:$.prompt_id`,
+    `platform` LowCardinality(String) `json:$.platform`,
+    `country` LowCardinality(String) `json:$.country`,
+    `event_time` DateTime `json:$.event_time`,
+    `brand_id` UUID `json:$.brand_id`,
+    `brand_name` String `json:$.brand_name`,
+    `detected_name` String `json:$.detected_name`,
+    `detected_domain` String `json:$.detected_domain`,
+    `is_primary_brand` UInt8 `json:$.is_primary_brand`,
+    `brand_type` LowCardinality(String) `json:$.brand_type`,
+    `mention_type` LowCardinality(String) `json:$.mention_type`,
+    `mention_count` UInt32 `json:$.mention_count`,
+    `rank` UInt16 `json:$.rank`,
+    `first_position` UInt16 `json:$.first_position`,
+    `sentiment_score` Float32 `json:$.sentiment_score`,
+    `sentiment_label` LowCardinality(String) `json:$.sentiment_label`,
+    `confidence_score` Float32 `json:$.confidence_score`,
+    `context` String `json:$.context`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(event_time)"
+ENGINE_SORTING_KEY "workspace_id, brand_id, platform, topic_id, event_time, execution_id"
+ENGINE_TTL "event_time + toIntervalDay(760)"
+
+INDEXES >
+    idx_execution_id execution_id TYPE bloom_filter(0.01) GRANULARITY 1

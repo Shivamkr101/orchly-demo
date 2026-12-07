@@ -1,0 +1,8 @@
+import { SVGProps } from 'react';
+
+export const FramerLogo = (props: SVGProps<SVGSVGElement>) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" {...props}>
+    <rect width="48" height="48" fill="none"/>
+    <path d="M9.3,2H38.7V16.7H24Zm0,14.7H24L38.7,31.3H9.3Zm0,14.6H24V46Z"/>
+  </svg>
+); 

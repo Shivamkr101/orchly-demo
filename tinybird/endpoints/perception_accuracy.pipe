@@ -1,0 +1,55 @@
+DESCRIPTION >
+    Fact check headline and trend. One row per week plus one row with week = '1970-01-01' holding
+    the totals for the whole range (answers are distinct, so totals cannot be summed from weeks).
+    judged = supported + contradicted; accuracy = supported / judged. Dismissed claims count as
+    supported (the user confirmed they are not wrong).
+
+TOKEN "dashboard_read" READ
+
+NODE judged
+SQL >
+    %
+    SELECT
+        s.statement_id AS statement_id,
+        s.answer_id AS answer_id,
+        s.prompt_id AS prompt_id,
+        s.platform AS platform,
+        s.event_time AS event_time,
+        s.claim_key AS claim_key,
+        s.claim_text AS claim_text,
+        v.fact_id AS fact_id,
+        v.verdict AS verdict
+    FROM perception_statements s
+    INNER JOIN (
+        SELECT statement_id, fact_id, verdict FROM perception_verdicts FINAL WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+    ) v ON s.statement_id = v.statement_id
+    WHERE s.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND s.kind = 'claim'
+      AND s.brand_id = {{String(brand_id, required=True)}}
+      {% if defined(date_from) %} AND toDate(s.event_time) >= {{Date(date_from)}} {% end %}
+      {% if defined(date_to) %} AND toDate(s.event_time) <= {{Date(date_to)}} {% end %}
+      {% if defined(platform) %} AND s.platform IN {{Array(platform, 'String')}} {% end %}
+
+NODE perception_accuracy_node
+SQL >
+    %
+    SELECT
+        toStartOfWeek(event_time, 1) AS week,
+        count() AS claims,
+        countIf(verdict IN ('supported', 'dismissed')) AS supported,
+        countIf(verdict = 'contradicted') AS contradicted,
+        uniqExact(answer_id) AS answers,
+        uniqExactIf(claim_key, verdict = 'contradicted') AS contradicted_claims
+    FROM judged
+    GROUP BY week
+    UNION ALL
+    SELECT
+        toDate('1970-01-01') AS week,
+        count() AS claims,
+        countIf(verdict IN ('supported', 'dismissed')) AS supported,
+        countIf(verdict = 'contradicted') AS contradicted,
+        uniqExact(answer_id) AS answers,
+        uniqExactIf(claim_key, verdict = 'contradicted') AS contradicted_claims
+    FROM judged
+    ORDER BY week
+
+TYPE endpoint

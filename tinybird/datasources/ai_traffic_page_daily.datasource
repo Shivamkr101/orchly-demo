@@ -1,0 +1,24 @@
+DESCRIPTION >
+    AI traffic per page per day, for Pages: AI crawls (crawlers, AI training bots, answer engines;
+    not search-engine indexers) and AI visits (people arriving from an AI answer).
+
+    Filled live by mv_ai_traffic_page_daily as events arrive.
+
+    Why a live rollup and not the scheduled page_daily job: this is the high-volume source (one row per
+    bot hit, all day long) and it is only ever appended to, so an insert-time rollup is exact and costs
+    nothing per run. The GSC and GA4 syncs re-send days as new versions (only the committed one counts,
+    see slice_commits), which is why they are the only sources the scheduled job still handles.
+
+    Only hits that answered 200 and are not files count: bots probe for /.env and friends, and every
+    such 404 path would otherwise become a "page".
+
+SCHEMA >
+    `workspace_id` UUID,
+    `date` Date,
+    `path` String,
+    `ai_crawls` UInt64,
+    `ai_visits` UInt64
+
+ENGINE "SummingMergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, date, path"

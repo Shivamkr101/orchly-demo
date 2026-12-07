@@ -1,0 +1,30 @@
+DESCRIPTION >
+    One-off: copies what gsc_facts holds into gsc_facts_by_page, for rows written before
+    mv_gsc_facts_by_page existed. Run on demand, never scheduled, one workspace or date range at a time
+    if a run nears the copy time limit. It copies every version as it is: readers keep only the version
+    committed in slice_commits, so running it twice, or over rows the view already copied, is harmless.
+
+NODE gsc_facts_by_page_backfill_node
+SQL >
+    %
+    SELECT
+        workspace_id,
+        site_url,
+        ifNull(nullIf(replaceRegexpOne(replaceRegexpAll(lower(path(page)), '/+', '/'), '(.)/$', '\\1'), ''), '/') AS path_norm,
+        domainWithoutWWW(lower(page)) AS host,
+        date,
+        query,
+        page,
+        country,
+        device,
+        clicks,
+        impressions,
+        sum_position,
+        ingested_at
+    FROM gsc_facts
+    WHERE date BETWEEN {{Date(from_date, '2000-01-01')}} AND {{Date(to_date, '2100-01-01')}}
+      {% if defined(workspace_id) %} AND workspace_id = {{String(workspace_id)}} {% end %}
+
+TYPE COPY
+TARGET_DATASOURCE gsc_facts_by_page
+COPY_MODE append

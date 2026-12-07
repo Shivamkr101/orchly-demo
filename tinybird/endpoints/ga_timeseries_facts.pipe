@@ -1,0 +1,52 @@
+DESCRIPTION >
+    GA4 daily time-series from the sliceable cube (ga_traffic_daily). Used when a cross-dimension filter is
+    active. granularity = day | week | month. Additive metrics exact; users summed daily (estimate when sliced).
+
+TOKEN "dashboard_read" READ
+
+NODE ga_timeseries_facts_agg
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(date)
+        {% elif defined(granularity) and granularity == 'week' %} toMonday(date)
+        {% else %} date {% end %} AS bucket,
+        sum(sessions) AS sessions_sum,
+        sum(active_users) AS users_sum,
+        sum(screen_page_views) AS views_sum,
+        sum(engaged_sessions) AS engaged_sum,
+        sum(user_engagement_duration) AS dur_sum,
+        sum(key_events) AS conv_sum,
+        sum(total_revenue) AS rev_sum
+    FROM ga_traffic_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND property_id = {{String(property_id, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_traffic_daily' AND source_key = {{String(property_id, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_traffic_daily' AND source_key = {{String(property_id, required=True)}}))
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(channel) %} AND channel IN {{Array(channel, 'String')}} {% end %}
+      {% if defined(medium) %} AND medium IN {{Array(medium, 'String')}} {% end %}
+      {% if defined(source_in) %} AND source IN {{Array(source_in, 'String')}} {% end %}
+      {% if defined(source_eq) %} AND source = {{String(source_eq)}} {% end %}
+      {% if defined(source_contains) %} AND positionCaseInsensitiveUTF8(source, {{String(source_contains)}}) > 0 {% end %}
+      {% if defined(page_eq) %} AND page = {{String(page_eq)}} {% end %}
+      {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+    GROUP BY bucket
+
+NODE ga_timeseries_facts_out
+SQL >
+    SELECT
+        bucket,
+        sessions_sum AS sessions,
+        users_sum AS users,
+        views_sum AS views,
+        conv_sum AS conversions,
+        rev_sum AS revenue,
+        round(if(sessions_sum > 0, dur_sum / sessions_sum, 0), 1) AS avg_session_duration,
+        round(if(sessions_sum > 0, engaged_sum / sessions_sum, 0), 4) AS engagement_rate
+    FROM ga_timeseries_facts_agg
+    ORDER BY bucket
+
+TYPE endpoint

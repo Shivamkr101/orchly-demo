@@ -1,0 +1,39 @@
+DESCRIPTION >
+    Daily share-of-voice time-series for ONE brand: the brand's mentions vs. the total mentions
+    of ALL brands in the same filtered window, per day. share_of_voice = 100 * brand / all-brand.
+    Returned daily; the frontend re-aggregates to weekly/monthly using the raw brand/total counts
+    (SOV is non-additive, so it must be weighted by mentions, not averaged). Numerator and denominator
+    both come from rollup_mentions_daily (the only difference is the brand_id filter on the numerator).
+
+TOKEN "dashboard_read" READ
+
+NODE sov_timeseries_node
+SQL >
+    %
+    SELECT
+        b.bucket AS bucket,
+        b.brand_mentions AS brand_mentions,
+        t.total_mentions AS total_mentions,
+        round(100 * b.brand_mentions / nullIf(t.total_mentions, 0), 2) AS share_of_voice
+    FROM (
+        SELECT day AS bucket, sumMerge(total_mentions) AS brand_mentions
+        FROM scoped_mentions_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+          {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        GROUP BY bucket
+    ) b
+    LEFT JOIN (
+        SELECT day AS bucket, sumMerge(total_mentions) AS total_mentions
+        FROM scoped_mentions_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+          {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        GROUP BY bucket
+    ) t USING (bucket)
+    ORDER BY bucket
+
+TYPE endpoint

@@ -1,0 +1,59 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Which write of a re-synced slice is the current one. One row per (workspace, datasource, source_key,
+    date) per completed sync, where source_key is the GSC site_url or the GA4 property_id, and version is
+    the ingested_at every row of that sync carries.
+
+    WHY: the GSC and GA4 syncs re-send recent days every day (Google revises them) and whole ranges on a
+    backfill. Deleting the slice before each re-send does not scale: Tinybird runs at most 3 delete
+    jobs at once, so thousands of re-synced days fail with 429 or queue behind those 3 slots. So a
+    sync only appends, with a fresh ingested_at, and writes its commit rows here AFTER all of its data
+    rows have landed. Readers keep only the rows whose (date, ingested_at) matches the latest commit
+    of their slice:
+
+        AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE <slice> GROUP BY date)
+             OR date NOT IN (SELECT date FROM slice_commits WHERE <slice>))
+
+    That one filter gives what a delete would and more:
+    - no double counting: an older write of the same day is simply not the committed version;
+    - a combination Google stopped returning disappears, because it only exists in an older version;
+    - a day Google now returns nothing for reads empty (its commit has rows = 0 and no data rows);
+    - a sync that dies part-way never shows: its rows carry a version nobody committed;
+    - no read gap: the old version stays visible until the new one is committed.
+    The second line (no commit for that date at all) keeps data written before this table existed
+    readable. slice_commits_backfill commits those slices once; see docs/platform/tinybird.md.
+
+    Old versions are not deleted. ReplacingMergeTree on the fact tables drops an older row of the same
+    key on merge (the newer version wins), so what stays behind is only combinations Google stopped
+    returning, which is small and never read. On the largest GSC sites the
+    filter costs +5 to +40 ms of server time per read, against +150 to +1,500 ms for FINAL.
+
+    One commit row per datasource, not per sync, because the three GSC tables (and the three GA4
+    tables) were not always written together: gsc_page_daily can be backfilled on its own, so its
+    ingested_at need not match gsc_facts'. gsc_facts_by_page is fed from
+    gsc_facts by a materialized view with the same ingested_at, so it reads gsc_facts' commits.
+
+    rows is how many data rows the write sent for that date (for ga_breakdowns_daily only its
+    dimension = 'page' rows, the part page_daily is built from). page_daily_copy uses these rows as its
+    dirty-slice list (committed in the last days, not yet rebuilt) and rows as its work budget, so it no
+    longer scans gsc_page_daily and ga_breakdowns_daily by ingested_at every hour.
+
+    committed_at is set by Tinybird on insert (server clock), which is what page_daily_copy compares
+    with page_daily.updated_at. The app does not send it; slice_commits_backfill sets it to the version.
+
+    Tiny: one row per site or property per day per datasource, merged per slice. No TTL: a commit is
+    the source of truth for its slice for as long as the slice exists.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `datasource` LowCardinality(String) `json:$.datasource`,
+    `source_key` String `json:$.source_key`,
+    `date` Date `json:$.date`,
+    `version` DateTime `json:$.version`,
+    `rows` UInt32 `json:$.rows`,
+    `committed_at` DateTime `json:$.committed_at` DEFAULT now()
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "version"
+ENGINE_SORTING_KEY "workspace_id, datasource, source_key, date"

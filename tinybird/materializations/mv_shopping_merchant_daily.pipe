@@ -1,0 +1,23 @@
+DESCRIPTION >
+    Incrementally aggregates events_shopping_merchants into rollup_shopping_merchant_daily on insert.
+
+NODE node_mv_shopping_merchant_daily
+SQL >
+    SELECT
+        workspace_id,
+        merchant_id,
+        brand_id,
+        platform,
+        topic_id,
+        currency,
+        toDate(event_time) AS day,
+        argMaxState(merchant_name, event_time) AS merchant_name,
+        countState() AS option_rows,
+        uniqState(execution_id) AS executions_with_merchant,
+        uniqState(product_id) AS products,
+        avgIfState(price, price > 0) AS avg_price
+    FROM events_shopping_merchants
+    GROUP BY workspace_id, merchant_id, brand_id, platform, topic_id, currency, day
+
+TYPE materialized
+DATASOURCE rollup_shopping_merchant_daily

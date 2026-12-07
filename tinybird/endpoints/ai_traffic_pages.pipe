@@ -1,0 +1,98 @@
+DESCRIPTION >
+    Per-page AI-traffic breakdown: one row per page_path with visits split into the six kinds of
+    visitor that matter (AI citation, AI agent, AI indexing, AI training, search indexing, human referral), each
+    with its % change vs the previous period of the same length. Powers the AI Traffic > Pages tab.
+
+    The category is derived from bot_name, not read from the stored bot_type, so every historical row
+    lands in its current category. The expression is botCategorySql() in src/lib/ai-traffic/patterns.ts,
+    pasted verbatim; a test fails if they drift.
+
+TOKEN "dashboard_read" READ
+
+NODE ai_traffic_pages_scoped
+DESCRIPTION >
+    One scan of the full window (previous period start .. current period end), projecting each hit to
+    its category. Both the current and previous aggregates read from here, so the classification is
+    written once.
+SQL >
+    %
+    SELECT
+        page_path AS path,
+        toDate(visited_at) AS day,
+        multiIf(
+            visitor_type = 'human', 'Human Visit',
+            endsWith(bot_name, ' Prefetch') OR bot_name IN ('ChatGPT-User', 'Claude-User', 'Claude-Web', 'Perplexity-User', 'Gemini-Deep-Research', 'Google-NotebookLM', 'DuckAssistBot', 'Amazon-User', 'Meta-ExternalFetcher', 'MistralAI-User'), 'AI Citation',
+            bot_name IN ('OAI-Operator', 'Claude Code', 'GoogleAgent-Mariner', 'Google-Agent', 'AmazonBuyForMe', 'Codex'), 'AI Agent',
+            bot_name IN ('OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'Google-CloudVertexBot', 'Amazon-SearchBot', 'YouBot', 'Meta-WebIndexer', 'GrokBot'), 'AI Indexing',
+            bot_name IN ('GPTBot', 'ClaudeBot', 'Anthropic-AI', 'Google-Extended', 'Bytespider', 'CCBot', 'Amazonbot', 'Cohere-AI', 'Meta-ExternalAgent', 'xAI-Bot', 'MistralBot', 'Together-Bot', 'Webzio-Extended', 'AI21Bot'), 'AI Training',
+            bot_name IN ('GoogleOther', 'Storebot-Google', 'Googlebot-Image', 'Googlebot-Video', 'Googlebot-News', 'Googlebot', 'Bingbot', 'DuckDuckBot', 'YandexBot', 'Applebot', 'Baiduspider', 'PetalBot', 'Yahoo Slurp'), 'Search Indexing',
+            'Other') AS category
+    FROM ai_traffic_events
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND bot_verification != 'spoofed'
+      AND toDate(visited_at) BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(platform) %} AND bot_platform = {{String(platform)}} {% end %}
+
+NODE ai_traffic_pages_cur
+SQL >
+    %
+    SELECT
+        path,
+        countIf(category = 'AI Citation') AS ai_citation,
+        countIf(category = 'AI Agent') AS ai_agent,
+        countIf(category = 'AI Training') AS ai_training,
+        countIf(category = 'AI Indexing') AS ai_indexing,
+        countIf(category = 'Search Indexing') AS search_indexing,
+        countIf(category = 'Human Visit') AS human_referral,
+        count() AS total
+    FROM ai_traffic_pages_scoped
+    WHERE day BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+    GROUP BY path
+
+NODE ai_traffic_pages_prev
+SQL >
+    %
+    SELECT
+        path,
+        countIf(category = 'AI Citation') AS ai_citation,
+        countIf(category = 'AI Agent') AS ai_agent,
+        countIf(category = 'AI Training') AS ai_training,
+        countIf(category = 'AI Indexing') AS ai_indexing,
+        countIf(category = 'Search Indexing') AS search_indexing,
+        countIf(category = 'Human Visit') AS human_referral,
+        count() AS total
+    FROM ai_traffic_pages_scoped
+    WHERE day BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}}
+    GROUP BY path
+
+NODE ai_traffic_pages_out
+DESCRIPTION >
+    Current period left-joined to the previous one, so a page that appeared this period still returns
+    zeroed previous counts (and reads as new) instead of dropping out. The caller turns cur/prev into
+    the % change, matching how every other AI-traffic table computes it.
+SQL >
+    %
+    SELECT
+        c.path AS path,
+        c.ai_citation AS ai_citation,
+        c.ai_agent AS ai_agent,
+        c.ai_training AS ai_training,
+        c.ai_indexing AS ai_indexing,
+        c.search_indexing AS search_indexing,
+        c.human_referral AS human_referral,
+        c.total AS total,
+        p.ai_citation AS p_ai_citation,
+        p.ai_agent AS p_ai_agent,
+        p.ai_training AS p_ai_training,
+        p.ai_indexing AS p_ai_indexing,
+        p.search_indexing AS p_search_indexing,
+        p.human_referral AS p_human_referral,
+        p.total AS p_total,
+        count() OVER () AS total_rows
+    FROM ai_traffic_pages_cur AS c
+    LEFT JOIN ai_traffic_pages_prev AS p USING (path)
+    ORDER BY total DESC
+    LIMIT {{Int32(limit, 500)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

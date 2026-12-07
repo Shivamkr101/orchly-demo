@@ -1,0 +1,26 @@
+DESCRIPTION >
+    Total executions per topic over a period (denominator for per-topic visibility).
+
+    Comparison window: pass prev_date_from / prev_date_to and every metric comes back with a `_prev`
+    twin from the same scan, instead of the caller running the whole query a second time. Left unset,
+    the previous range collapses to a single 1970 day that matches nothing, so the twins read 0 and
+    existing callers are unaffected.
+
+TOKEN "dashboard_read" READ
+
+NODE executions_by_topic_node
+SQL >
+    %
+    SELECT
+        topic_id,
+        uniqMergeIf(executions, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS total_executions,
+        uniqMergeIf(executions, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS total_executions_prev,
+        sumMergeIf(completed, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS completed_executions,
+        sumMergeIf(completed, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS completed_executions_prev
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY topic_id
+
+TYPE endpoint

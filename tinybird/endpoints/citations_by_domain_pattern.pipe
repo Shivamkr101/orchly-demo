@@ -1,0 +1,20 @@
+DESCRIPTION >
+    Raw citation rows whose source_domain contains a substring (e.g. 'reddit', 'youtube'),
+    workspace + optional date floor. Powers the social-listening AI-citation tabs. Caller joins
+    execution_id -> ai_prompt_executions (Postgres, operational) for prompt_text/model.
+
+TOKEN "dashboard_read" READ
+
+NODE citations_by_domain_pattern_node
+SQL >
+    %
+    SELECT url, title, position, execution_id, event_time, source_domain
+    FROM events_citations
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}}) {% end %}
+      AND positionCaseInsensitive(source_domain, {{String(domain_sub, 'reddit', required=True)}}) > 0
+      {% if defined(date_from) %} AND event_time >= {{DateTime(date_from)}} {% end %}
+    ORDER BY event_time DESC
+    LIMIT {{Int32(limit, 20000)}}
+
+TYPE endpoint

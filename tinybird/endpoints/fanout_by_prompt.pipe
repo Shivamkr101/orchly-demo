@@ -1,0 +1,33 @@
+DESCRIPTION >
+    Query Fanouts (group_by=prompt): per prompt — fanout_query_count, times_shown, models, top_queries.
+    Also powers the Prompts table's web-search trigger rate, which is why it takes prompt_ids.
+    Replicates Postgres get_fanout_by_prompt. prompt_text is joined from Postgres ai_prompts by the route.
+
+    Comparison window: pass prev_date_from / prev_date_to and every metric comes back with a `_prev`
+    twin from the same scan. The tables are partitioned by month, so a comparison window inside the
+    same month costs no extra bytes; unset, the previous range collapses to a single 1970 day that
+    matches nothing and the twins read 0.
+
+TOKEN "dashboard_read" READ
+
+NODE fanout_by_prompt_node
+SQL >
+    %
+    SELECT
+        prompt_id,
+        uniq(query_normalized) AS fanout_query_count,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS times_shown,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS times_shown_prev,
+        groupUniqArray(platform) AS models,
+        arraySlice(groupUniqArray(query_normalized), 1, 10) AS top_queries
+    FROM events_fanouts
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY prompt_id
+    ORDER BY times_shown DESC
+    LIMIT {{Int32(limit, 1000)}}
+
+TYPE endpoint

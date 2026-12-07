@@ -1,0 +1,36 @@
+DESCRIPTION >
+    Daily per-seen-product rollup of events_product_mentions. Hot path for the Products table and the
+    product page trend. Keyed by the SEEN product_id; pipes map it to the canonical product through
+    dim_shopping_products and re-group, which is exact because every metric merges across rows.
+    currency is in the key so the quoted-price average never blends currencies.
+    Sums are SimpleAggregateFunction so pipes can split one scan into current / previous period with
+    sumIf. appearances is a uniq state (a product counted once per answer even after two seen ids merge).
+    Maintained by mv_product_daily.
+
+SCHEMA >
+    `workspace_id` UUID,
+    `product_id` UUID,
+    `platform` LowCardinality(String),
+    `topic_id` UUID,
+    `country` LowCardinality(String),
+    `currency` LowCardinality(String),
+    `day` Date,
+    `product_name` AggregateFunction(argMax, String, DateTime),
+    `brand_id` AggregateFunction(argMax, UUID, DateTime),
+    `brand_name` AggregateFunction(argMax, String, DateTime),
+    `image_url` AggregateFunction(argMaxIf, String, DateTime, UInt8),
+    `appearances` AggregateFunction(uniq, UUID),
+    `rows` SimpleAggregateFunction(sum, UInt64),
+    `wins` SimpleAggregateFunction(sum, UInt64),
+    `position_sum` SimpleAggregateFunction(sum, UInt64),
+    `position_n` SimpleAggregateFunction(sum, UInt64),
+    `rating_sum` SimpleAggregateFunction(sum, Float64),
+    `rating_n` SimpleAggregateFunction(sum, UInt64),
+    `price_sum` SimpleAggregateFunction(sum, Float64),
+    `price_n` SimpleAggregateFunction(sum, UInt64),
+    `carousel_rows` SimpleAggregateFunction(sum, UInt64),
+    `answer_rows` SimpleAggregateFunction(sum, UInt64)
+
+ENGINE "AggregatingMergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(day)"
+ENGINE_SORTING_KEY "workspace_id, product_id, platform, topic_id, country, currency, day"

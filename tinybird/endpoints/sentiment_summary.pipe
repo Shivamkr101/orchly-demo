@@ -1,0 +1,29 @@
+DESCRIPTION >
+    Sentiment for one brand over a period: how many answers mentioned it, how those mentions split
+    positive / neutral / negative, and the sentiment score.
+
+    The score averages positive = 100, neutral = 50, negative = 0 over the brand's mentions (one row per
+    brand per answer), so it equals 50 + (%positive - %negative) / 2. It is the same expression as
+    avg_sentiment in rollup_mentions_daily, so this matches the Overview and Comparison numbers.
+    Reads raw events_mentions because the rollup does not keep the label split.
+
+TOKEN "dashboard_read" READ
+
+NODE sentiment_summary_node
+SQL >
+    %
+    SELECT
+        uniq(execution_id) AS answers,
+        countIf(sentiment_label = 'positive') AS positive,
+        countIf(sentiment_label NOT IN ('positive', 'negative')) AS neutral,
+        countIf(sentiment_label = 'negative') AS negative,
+        round(avg(toFloat32(multiIf(sentiment_label = 'positive', 100, sentiment_label = 'negative', 0, 50))), 1) AS avg_sentiment
+    FROM events_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+
+TYPE endpoint

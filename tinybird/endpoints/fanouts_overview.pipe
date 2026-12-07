@@ -1,0 +1,99 @@
+DESCRIPTION >
+    Query Fanouts header cards and trend in one request, current and previous window from one scan.
+    Replaces fanouts_summary (twice) + fanouts_timeseries + executions_timeseries (twice), which the
+    route ran in two waves because the search-rate denominator depended on the first answer. Reads
+    raw events_fanouts (the daily fan-out rollup does not compress: 1.00x).
+
+    The search-rate denominator is computed here: executions on the platforms that reported any
+    fan-out in the current window (only Perplexity and ChatGPT publish their searches today, and the
+    list widens on its own when another platform starts).
+
+    Rows are tagged by `section`:
+      summary  unique_queries, occurrences, executions, platforms (reporting platforms), their _prev
+               twins, and total_executions / total_executions_prev (the denominators: per-bucket
+               distinct executions summed, as the route summed executions_timeseries)
+      series   k=bucket (day, or week/month with granularity): unique_queries, occurrences,
+               executions, total_executions (that bucket's denominator)
+
+TOKEN "dashboard_read" READ
+
+NODE fo_fanouts_in_window
+SQL >
+    %
+    SELECT
+        uniqExactIf(query_normalized, toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS unique_queries,
+        countIf(toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS occurrences,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS executions,
+        groupUniqArrayIf(toString(platform), toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS platforms,
+        uniqExactIf(query_normalized, toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS unique_queries_prev,
+        countIf(toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS occurrences_prev,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS executions_prev
+    FROM events_fanouts
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND ((toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+
+NODE fo_fanout_series
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(toDate(event_time)) {% elif defined(granularity) and granularity == 'week' %} toStartOfWeek(toDate(event_time), 1) {% else %} toDate(event_time) {% end %} AS bucket,
+        uniqExact(query_normalized) AS unique_queries,
+        count() AS occurrences,
+        uniq(execution_id) AS executions
+    FROM events_fanouts
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY bucket
+
+NODE fo_exec_series
+SQL >
+    %
+    SELECT {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(day) {% elif defined(granularity) and granularity == 'week' %} toStartOfWeek(day, 1) {% else %} day {% end %} AS bucket, uniqMerge(executions) AS total_executions
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      AND has((SELECT platforms FROM fo_fanouts_in_window), toString(platform))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY bucket
+
+NODE fo_exec_prev
+SQL >
+    %
+    SELECT toUInt64(sum(per_day)) AS total_executions_prev
+    FROM (
+        SELECT day, uniqMerge(executions) AS per_day
+        FROM scoped_executions_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}
+          AND has((SELECT platforms FROM fo_fanouts_in_window), toString(platform))
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        GROUP BY day
+    )
+
+NODE fanouts_overview_node
+SQL >
+    SELECT
+        'summary' AS section, '' AS k,
+        unique_queries, occurrences, executions, platforms,
+        unique_queries_prev, occurrences_prev, executions_prev,
+        (SELECT toUInt64(sum(total_executions)) FROM fo_exec_series) AS total_executions,
+        (SELECT total_executions_prev FROM fo_exec_prev) AS total_executions_prev
+    FROM fo_fanouts_in_window
+    UNION ALL
+    SELECT
+        'series', toString(f.bucket),
+        f.unique_queries, f.occurrences, f.executions, CAST([] AS Array(String)),
+        toUInt64(0), toUInt64(0), toUInt64(0),
+        toUInt64(e.total_executions), toUInt64(0)
+    FROM fo_fanout_series AS f
+    LEFT JOIN fo_exec_series AS e ON e.bucket = f.bucket
+
+TYPE endpoint

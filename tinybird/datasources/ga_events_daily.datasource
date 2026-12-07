@@ -1,0 +1,35 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    GA4 events cube — one row per (date, event_name, page, device, country, channel, source, medium).
+    event_name is a DIMENSION, so standard events, key events (conversions) AND any custom event a user
+    creates are first-class with ZERO schema change. Powers the Events tab, conversion + revenue breakdowns,
+    and (filtered by source) the future AI-traffic conversion/revenue view.
+
+    Metrics here are all additive: event_count, event_value, total_revenue. is_key_event flags whether the
+    event is a GA4 key event (conversion). Kept separate from ga_traffic_daily because session/user metrics
+    would double-count across event_name.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `property_id` LowCardinality(String) `json:$.property_id`,
+    `date` Date `json:$.date`,
+    `event_name` LowCardinality(String) `json:$.event_name`,
+    `page` String `json:$.page`,
+    `device` LowCardinality(String) `json:$.device`,
+    `country` LowCardinality(String) `json:$.country`,
+    `channel` LowCardinality(String) `json:$.channel`,
+    `source` String `json:$.source`,
+    `medium` LowCardinality(String) `json:$.medium`,
+    `event_count` UInt32 `json:$.event_count`,
+    `event_value` Float64 `json:$.event_value`,
+    `total_revenue` Float64 `json:$.total_revenue`,
+    `is_key_event` UInt8 `json:$.is_key_event`,
+    `source_engine` LowCardinality(String) `json:$.source_engine`,
+    `is_sampled` UInt8 `json:$.is_sampled`,
+    `ingested_at` DateTime `json:$.ingested_at`
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "ingested_at"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, property_id, date, event_name, page, device, country, channel, source, medium"

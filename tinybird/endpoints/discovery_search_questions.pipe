@@ -1,0 +1,55 @@
+DESCRIPTION >
+    Searches a workspace's site appeared for that read like prompts people ask AI assistants, from
+    Search Console and Bing. Feeds prompt discovery (src/lib/prompt-discovery/evidence.ts).
+    Each query gets a prompt-likeness score (mirrors promptLikeness() in lib/prompt-discovery/text.ts:
+    length, question opener, trailing "?", comparison or recommendation words, first person, "for a ...");
+    queries scoring 3+ are returned, most prompt-like and most seen first. AI Mode reply artifacts
+    ("yes", "ok go on") are excluded. workspace_id is enforced by the JWT (fixed_param).
+
+TOKEN "dashboard_read" READ
+
+NODE discovery_search_questions_node
+SQL >
+    %
+    SELECT query, impressions, clicks, source, score
+    FROM (
+        -- Aggregate first, then score: the regexes run once per distinct query instead of once per
+        -- raw cube row (the GSC cube has one row per query x page x country x device x day).
+        SELECT
+            query,
+            impressions,
+            clicks,
+            source,
+            length(splitByChar(' ', trimBoth(query))) AS words,
+            (words >= 5) + (words >= 7) + (words >= 10)
+              + 2 * match(query, '(?i)^(how|what|which|who|where|when|why|can|could|do|does|did|is|are|was|were|should|would|will|may|might)\\b')
+              + endsWith(trimBoth(query), '?')
+              + match(query, '(?i)\\b(vs|versus|alternatives?|compare[ds]?|comparison|best|top|recommend(ed|ations?)?|reviews?|pros and cons|worth it|better than)\\b')
+              + match(query, '(?i)\\b(i|my|me|we|our|us|you|your)\\b')
+              + match(query, '(?i)\\bfor (a|an|my|our|small|large|startups?|teams?|beginners|businesses|companies|nonprofits?|schools?|agencies)\\b')
+              AS score
+        FROM (
+            SELECT query, sum(impressions) AS impressions, sum(clicks) AS clicks, source
+            FROM (
+                SELECT query, impressions, clicks, 'gsc' AS source
+                FROM gsc_facts
+                WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+                  AND date BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+                  AND ((site_url, date, ingested_at) IN (SELECT source_key, date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' GROUP BY source_key, date)
+                       OR (site_url, date) NOT IN (SELECT source_key, date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts'))
+                  {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+                UNION ALL
+                SELECT query, impressions, clicks, 'bing' AS source
+                FROM bing_query_daily FINAL
+                WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+                  AND date BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+            )
+            GROUP BY query, source
+        )
+        WHERE NOT match(query, '(?i)^(yes|yeah|yep|no|ok|okay|sure|go on|continue|thanks|thank you)\\b[\\s?!.,]*\\w{0,12}[\\s?!.,]*$')
+    )
+    WHERE score >= {{Int32(min_score, 3)}}
+    ORDER BY score * log(impressions + 2) DESC
+    LIMIT {{Int32(limit, 400)}}
+
+TYPE endpoint

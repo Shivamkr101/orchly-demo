@@ -1,0 +1,22 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    SEO Research: a referring domain linking to a target domain, on one fetch (DataForSEO Backlinks
+    referring_domains, strongest first). GLOBAL, public data only. rank is 0-100.
+    seo_referring_domains_by_source is the same rows sorted for "who does this site link to".
+
+SCHEMA >
+    `fetch_id` UUID `json:$.fetch_id`,
+    `fetched_at` DateTime `json:$.fetched_at`,
+    `target` String `json:$.target`,
+    `referring_domain` String `json:$.referring_domain`,
+    `rank` UInt16 `json:$.rank` DEFAULT 0,
+    `backlinks` UInt32 `json:$.backlinks` DEFAULT 0,
+    `dofollow_backlinks` UInt32 `json:$.dofollow_backlinks` DEFAULT 0,
+    `spam_score` UInt8 `json:$.spam_score` DEFAULT 0,
+    `first_seen` Nullable(DateTime) `json:$.first_seen`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(fetched_at)"
+ENGINE_SORTING_KEY "target, fetch_id, referring_domain"
+ENGINE_TTL "fetched_at + toIntervalDay(760)"

@@ -1,0 +1,34 @@
+DESCRIPTION >
+    ai_traffic_events -> ai_traffic_page_daily at insert time. The ingested_at floor is when this view
+    replaced a one-time copy of older rows on Orchly Cloud; on any newer install it filters nothing.
+    See the datasource. The page key rule is the one page_daily_copy uses: keep them identical.
+
+NODE mv_ai_traffic_page_daily_node
+SQL >
+    SELECT
+        workspace_id,
+        toDate(visited_at) AS date,
+        ifNull(nullIf(replaceRegexpOne(replaceRegexpAll(lower(path(concat('https://x', page_path))), '/+', '/'), '(.)/$', '\\1'), ''), '/') AS path,
+        -- AI crawls are the three AI categories (botCategorySql() in src/lib/ai-traffic/patterns.ts).
+        toUInt64(countIf(multiIf(
+            visitor_type = 'human', 'Human Visit',
+            endsWith(bot_name, ' Prefetch') OR bot_name IN ('ChatGPT-User', 'Claude-User', 'Claude-Web', 'Perplexity-User', 'Gemini-Deep-Research', 'Google-NotebookLM', 'DuckAssistBot', 'Amazon-User', 'Meta-ExternalFetcher', 'MistralAI-User'), 'AI Citation',
+            bot_name IN ('OAI-Operator', 'Claude Code', 'GoogleAgent-Mariner', 'Google-Agent', 'AmazonBuyForMe', 'Codex'), 'AI Agent',
+            bot_name IN ('OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'Google-CloudVertexBot', 'Amazon-SearchBot', 'YouBot', 'Meta-WebIndexer', 'GrokBot'), 'AI Indexing',
+            bot_name IN ('GPTBot', 'ClaudeBot', 'Anthropic-AI', 'Google-Extended', 'Bytespider', 'CCBot', 'Amazonbot', 'Cohere-AI', 'Meta-ExternalAgent', 'xAI-Bot', 'MistralBot', 'Together-Bot', 'Webzio-Extended', 'AI21Bot'), 'AI Training',
+            bot_name IN ('GoogleOther', 'Storebot-Google', 'Googlebot-Image', 'Googlebot-Video', 'Googlebot-News', 'Googlebot', 'Bingbot', 'DuckDuckBot', 'YandexBot', 'Applebot', 'Baiduspider', 'PetalBot', 'Yahoo Slurp'), 'Search Indexing',
+            'Other') IN ('AI Citation', 'AI Agent', 'AI Indexing', 'AI Training'))) AS ai_crawls,
+        toUInt64(countIf(visitor_type = 'human')) AS ai_visits
+    FROM ai_traffic_events
+    WHERE status_code = 200
+      AND bot_verification != 'spoofed'
+      AND NOT match(path(concat('https://x', page_path)), '\\.[A-Za-z0-9]{1,5}$')
+      AND ingested_at >= toDateTime('2026-09-24 19:00:00')
+    GROUP BY workspace_id, date, path
+    HAVING ai_crawls > 0 OR ai_visits > 0
+
+TYPE materialized
+DATASOURCE ai_traffic_page_daily
+# Alter in place: a rebuild would refill the rollup from this pipe alone, which only covers rows
+# ingested after the hand-off, and drop the history the one-off backfill copy wrote.
+DEPLOYMENT_METHOD alter

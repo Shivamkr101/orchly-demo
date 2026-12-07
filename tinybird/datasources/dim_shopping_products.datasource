@@ -1,0 +1,30 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Product identity dimension, mirrored from Postgres (shopping_catalog_products +
+    shopping_product_matches). Two kinds of row:
+      * catalog self row: product_id = canonical_id = the catalog product id, is_catalog = 1, with title,
+        category_ids and catalog price. Every catalog product has one, so products the AI never named
+        still list (visibility 0) under "My catalog".
+      * match row: product_id = a SEEN id, canonical_id = the catalog product (is_catalog = 1) or another
+        seen product of the same brand (is_catalog = 0) it is the same item as.
+    A seen product with no row is its own canonical product. Latest version wins (read with FINAL);
+    is_deleted = 1 retracts a row. Written by src/lib/shopping/catalog/dim.ts.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `product_id` UUID `json:$.product_id`,
+    `canonical_id` UUID `json:$.canonical_id`,
+    `is_catalog` UInt8 `json:$.is_catalog`,
+    `title` String `json:$.title`,
+    `brand_id` UUID `json:$.brand_id`,
+    `category_ids` Array(UUID) `json:$.category_ids[:]`,
+    `catalog_price` Float32 `json:$.catalog_price`,
+    `catalog_price_max` Float32 `json:$.catalog_price_max`,
+    `currency` LowCardinality(String) `json:$.currency`,
+    `is_deleted` UInt8 `json:$.is_deleted`,
+    `version` UInt64 `json:$.version`
+
+ENGINE "ReplacingMergeTree"
+ENGINE_SORTING_KEY "workspace_id, product_id"
+ENGINE_VER "version"

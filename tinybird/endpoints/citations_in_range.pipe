@@ -1,0 +1,27 @@
+DESCRIPTION >
+    All citation rows for a workspace over a period (optionally topic/platform), for the Prompts list:
+    the route groups by execution_id and attaches to the listed executions. (events_citations has no
+    prompt_id, so prompt scoping happens in the route by execution_id.)
+    Optional exec_from / exec_to (Date, inclusive, compared to toDate(event_time)) bound the executions'
+    run days: pass them and the read prunes to those month partitions instead of the whole workspace.
+
+TOKEN "dashboard_read" READ
+
+NODE citations_in_range_node
+SQL >
+    %
+    SELECT
+        execution_id, source_domain, url, title, position, content_type, source_type, is_primary_domain, brand_id
+    FROM events_citations
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}} {% if defined(exec_from) %} AND toDate(event_time) >= {{Date(exec_from)}} {% end %} {% if defined(exec_to) %} AND toDate(event_time) <= {{Date(exec_to)}} {% end %}) {% end %}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(execution_ids) %} AND execution_id IN {{Array(execution_ids, 'String')}} {% end %}
+      {% if defined(exec_from) %} AND toDate(event_time) >= {{Date(exec_from)}} {% end %}
+      {% if defined(exec_to) %} AND toDate(event_time) <= {{Date(exec_to)}} {% end %}
+    ORDER BY position
+    LIMIT {{Int32(limit, 20000)}}
+
+TYPE endpoint

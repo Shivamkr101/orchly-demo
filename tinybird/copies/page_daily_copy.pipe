@@ -1,0 +1,164 @@
+DESCRIPTION >
+    Builds page_daily: Search Console and GA4 per page per day, for Pages. (AI traffic has its own
+    live rollup, ai_traffic_page_daily; citations of your own site are few enough that pages counts
+    them live. Neither is this job's business.)
+
+    WHY A SCHEDULED JOB AND NOT A LIVE ROLLUP: the GSC and GA4 syncs re-send recent days (Google revises
+    its numbers) as a new version of the day, and only the committed version counts (slice_commits). A
+    live rollup would count every re-sent day twice. This job rebuilds each affected (workspace, day)
+    whole instead, so a re-sent day replaces what was there.
+
+    WHAT RUNS: hourly (minute 7), the (workspace, day) slices where a source has committed newer data
+    than page_daily holds. The list comes from slice_commits: every GSC and GA4 sync writes one row
+    there per day it wrote, after its data landed, with the day's page-row count. The job reads the
+    commits of the last lookback_days (a few thousand rows) and compares their committed_at with
+    page_daily's updated_at, so a slice stays pending until it is rebuilt: a missed or failed run is
+    caught up by the next one, and nothing is skipped.
+
+    THE BUDGET is in PAGE ROWS, not slices. A copy job is cancelled after 30 seconds on the current
+    Tinybird plan, and a slice of a 25,000-page site weighs a hundred slices of a small one. Each run
+    takes pending slices newest first until the next would pass max_rows (always at least one), so a
+    16-month backfill from a newly connected site drains over a few runs while today stays current.
+    A month of a site with ten thousand pages fits in one run.
+
+    WHY SLICE_COMMITS AND NOT A LOOKBACK ON THE FACT TABLES: ingested_at is in no sorting key of
+    gsc_page_daily or ga_breakdowns_daily, so finding pending slices there would scan both whole
+    windows on every run whether or not anything changed (gigabytes a day at hourly). slice_commits
+    is a small dirty-slice list, and it is the same table readers use to pick the committed version
+    of a day, so there is no second thing for the ingest to keep in step.
+    Only the committed version of a source day is read (the slice_commits filter below), so a day
+    re-sent by a sync counts once.
+    At ~1,000 sites of up to 1,000 pages the daily re-sync is ~50k page rows per run.
+
+    BACKFILL: run on demand with from_date and to_date (optionally workspace_id), with a high
+    max_rows, to rebuild a range whatever page_daily holds.
+
+    ONE PAGE KEY: host without "www." plus the path lowercased, repeated slashes collapsed, trailing
+    slash dropped ("/" stays "/"), no query or fragment. Written out at each source because ClickHouse
+    has no user functions here; mv_ai_traffic_page_daily and pages use the same rule. Keep them
+    identical.
+
+    GSC reads gsc_page_daily (complete per-page numbers). A workspace can hold two properties for one
+    site (sc-domain:x and https://www.x/), so per page per day the larger is kept, not the sum. GA4
+    reads ga_breakdowns_daily where dimension = 'page' (exact at page x day); it has a path only, host
+    '', and the largest property per page per day, for the same reason.
+
+NODE candidate_slices
+SQL >
+    %
+    {% if defined(from_date) %}
+    SELECT workspace_id, date, now() AS src_ts, sum(n) AS page_rows FROM (
+        SELECT workspace_id, date, count() AS n FROM gsc_page_daily
+        WHERE date BETWEEN {{Date(from_date)}} AND {{Date(to_date, '2100-01-01')}}
+              {% if defined(workspace_id) %} AND workspace_id = {{String(workspace_id)}} {% end %}
+        GROUP BY workspace_id, date
+        UNION ALL
+        SELECT workspace_id, date, count() AS n FROM ga_breakdowns_daily
+        WHERE dimension = 'page'
+          AND date BETWEEN {{Date(from_date)}} AND {{Date(to_date, '2100-01-01')}}
+              {% if defined(workspace_id) %} AND workspace_id = {{String(workspace_id)}} {% end %}
+        GROUP BY workspace_id, date
+    )
+    GROUP BY workspace_id, date
+    {% else %}
+    SELECT workspace_id, date, max(ts) AS src_ts, sum(n) AS page_rows FROM (
+        SELECT workspace_id, source_key, date, max(committed_at) AS ts, argMax(rows, version) AS n
+        FROM slice_commits
+        WHERE datasource IN ('gsc_page_daily', 'ga_breakdowns_daily')
+          AND committed_at >= now() - toIntervalDay({{Int32(lookback_days, 7)}})
+          {% if defined(workspace_id) %} AND workspace_id = {{String(workspace_id)}} {% end %}
+        GROUP BY workspace_id, datasource, source_key, date
+    )
+    GROUP BY workspace_id, date
+    {% end %}
+
+NODE dirty_slices
+SQL >
+    %
+    SELECT workspace_id, date FROM (
+        SELECT c.workspace_id AS workspace_id, c.date AS date,
+            sum(c.page_rows) OVER (ORDER BY c.date DESC, c.workspace_id ROWS UNBOUNDED PRECEDING) AS running_rows,
+            row_number() OVER (ORDER BY c.date DESC, c.workspace_id) AS rn
+        FROM candidate_slices AS c
+        LEFT JOIN (
+            SELECT workspace_id, date, max(updated_at) AS done_ts
+            FROM page_daily
+            WHERE (workspace_id, date) IN (SELECT workspace_id, date FROM candidate_slices)
+            GROUP BY workspace_id, date
+        ) AS p ON p.workspace_id = c.workspace_id AND p.date = c.date
+        {% if not defined(from_date) %} WHERE p.done_ts < c.src_ts {% end %}
+    )
+    WHERE running_rows <= {{Int64(max_rows, 400000)}} OR rn = 1
+
+NODE gsc_rows
+SQL >
+    SELECT workspace_id, date, host, path,
+        max(c) AS gsc_clicks, max(i) AS gsc_impressions, argMax(ps, i) AS gsc_pos_sum
+    FROM (
+        SELECT workspace_id, date, site_url,
+            domainWithoutWWW(lower(page)) AS host,
+            ifNull(nullIf(replaceRegexpOne(replaceRegexpAll(lower(path(page)), '/+', '/'), '(.)/$', '\\1'), ''), '/') AS path,
+            sum(clicks) AS c, sum(impressions) AS i, sum(sum_position) AS ps
+        FROM gsc_page_daily
+        WHERE (workspace_id, date) IN (SELECT workspace_id, date FROM dirty_slices)
+          AND ((workspace_id, site_url, date, ingested_at) IN (
+                  SELECT workspace_id, source_key, date, max(version) FROM slice_commits
+                  WHERE datasource = 'gsc_page_daily' AND (workspace_id, date) IN (SELECT workspace_id, date FROM dirty_slices)
+                  GROUP BY workspace_id, source_key, date)
+               OR (workspace_id, site_url, date) NOT IN (
+                  SELECT workspace_id, source_key, date FROM slice_commits
+                  WHERE datasource = 'gsc_page_daily' AND (workspace_id, date) IN (SELECT workspace_id, date FROM dirty_slices)))
+        GROUP BY workspace_id, date, site_url, host, path
+    )
+    GROUP BY workspace_id, date, host, path
+
+NODE ga_rows
+SQL >
+    SELECT workspace_id, date, '' AS host, path,
+        max(s) AS ga_sessions, max(u) AS ga_users, max(e) AS ga_engaged_sessions, max(v) AS ga_views, max(k) AS ga_key_events, max(r) AS ga_revenue
+    FROM (
+        SELECT workspace_id, date, property_id,
+            ifNull(nullIf(replaceRegexpOne(replaceRegexpAll(lower(path(concat('https://x', value))), '/+', '/'), '(.)/$', '\\1'), ''), '/') AS path,
+            sum(sessions) AS s, sum(active_users) AS u, sum(engaged_sessions) AS e, sum(screen_page_views) AS v, sum(key_events) AS k, sum(total_revenue) AS r
+        FROM ga_breakdowns_daily
+        WHERE dimension = 'page'
+          AND (workspace_id, date) IN (SELECT workspace_id, date FROM dirty_slices)
+          AND ((workspace_id, property_id, date, ingested_at) IN (
+                  SELECT workspace_id, source_key, date, max(version) FROM slice_commits
+                  WHERE datasource = 'ga_breakdowns_daily' AND (workspace_id, date) IN (SELECT workspace_id, date FROM dirty_slices)
+                  GROUP BY workspace_id, source_key, date)
+               OR (workspace_id, property_id, date) NOT IN (
+                  SELECT workspace_id, source_key, date FROM slice_commits
+                  WHERE datasource = 'ga_breakdowns_daily' AND (workspace_id, date) IN (SELECT workspace_id, date FROM dirty_slices)))
+        GROUP BY workspace_id, date, property_id, path
+    )
+    GROUP BY workspace_id, date, path
+
+NODE page_daily_out
+SQL >
+    SELECT workspace_id, date, host, path,
+        toUInt32(sum(gsc_clicks)) AS gsc_clicks,
+        toUInt32(sum(gsc_impressions)) AS gsc_impressions,
+        sum(gsc_pos_sum) AS gsc_pos_sum,
+        toUInt32(sum(ga_sessions)) AS ga_sessions,
+        toUInt32(sum(ga_users)) AS ga_users,
+        toUInt32(sum(ga_engaged_sessions)) AS ga_engaged_sessions,
+        toUInt32(sum(ga_views)) AS ga_views,
+        sum(ga_key_events) AS ga_key_events,
+        sum(ga_revenue) AS ga_revenue,
+        now() AS updated_at
+    FROM (
+        SELECT workspace_id, date, host, path, gsc_clicks, gsc_impressions, gsc_pos_sum,
+            0 AS ga_sessions, 0 AS ga_users, 0 AS ga_engaged_sessions, 0 AS ga_views, 0. AS ga_key_events, 0. AS ga_revenue
+        FROM gsc_rows
+        UNION ALL
+        SELECT workspace_id, date, host, path, 0, 0, 0.,
+            ga_sessions, ga_users, ga_engaged_sessions, ga_views, ga_key_events, ga_revenue
+        FROM ga_rows
+    )
+    GROUP BY workspace_id, date, host, path
+
+TYPE COPY
+TARGET_DATASOURCE page_daily
+COPY_SCHEDULE 7 * * * *
+COPY_MODE append

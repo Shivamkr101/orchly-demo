@@ -1,0 +1,66 @@
+DESCRIPTION >
+    Headline AI-visibility metric for one brand over a period, the industry-consensus way:
+    VISIBILITY = presence rate = (distinct executions mentioning the brand) / (distinct eligible executions).
+    Because LLM answers are non-deterministic, a single number is misleading — so we return a
+    95% Wilson score confidence interval (visibility_low/visibility_high) computed from the counts
+    accumulated over the window. Also returns a position-weighted variant (reciprocal-rank sum).
+    Numerator comes from rollup_mentions_daily (this brand), denominator from rollup_executions_daily
+    (all runs in the same workspace/platform/topic slice).
+
+TOKEN "dashboard_read" READ
+
+NODE counts
+SQL >
+    %
+    SELECT
+        (
+            SELECT uniqMerge(executions_with_brand)
+            FROM scoped_mentions_daily
+            WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+              AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+              AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+              {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+              {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        ) AS mentioned,
+        (
+            SELECT sumMerge(completed)
+            FROM scoped_executions_daily
+            WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+              AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+              {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+              {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        ) AS total,
+        (
+            SELECT sumIfMerge(recip_rank)
+            FROM scoped_mentions_daily
+            WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+              AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+              AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+              {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+              {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        ) AS recip_rank_sum
+
+NODE wilson
+SQL >
+    SELECT
+        mentioned,
+        total,
+        round(if(total > 0, mentioned / total, 0), 4) AS visibility,
+        round(if(total > 0, recip_rank_sum / total, 0), 4) AS visibility_weighted,
+        round(
+            if(total > 0,
+               ((mentioned / total) + (1.96 * 1.96) / (2 * total)
+                - 1.96 * sqrt(((mentioned / total) * (1 - mentioned / total) + (1.96 * 1.96) / (4 * total)) / total))
+               / (1 + (1.96 * 1.96) / total),
+               0)
+        , 4) AS visibility_low,
+        round(
+            if(total > 0,
+               ((mentioned / total) + (1.96 * 1.96) / (2 * total)
+                + 1.96 * sqrt(((mentioned / total) * (1 - mentioned / total) + (1.96 * 1.96) / (4 * total)) / total))
+               / (1 + (1.96 * 1.96) / total),
+               0)
+        , 4) AS visibility_high
+    FROM counts
+
+TYPE endpoint

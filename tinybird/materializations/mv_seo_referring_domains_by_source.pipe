@@ -1,0 +1,10 @@
+DESCRIPTION >
+    seo_referring_domains -> seo_referring_domains_by_source at insert time: sorted by linking site.
+
+NODE mv_seo_referring_domains_by_source_node
+SQL >
+    SELECT fetch_id, fetched_at, referring_domain, target, rank, backlinks
+    FROM seo_referring_domains
+
+TYPE materialized
+DATASOURCE seo_referring_domains_by_source

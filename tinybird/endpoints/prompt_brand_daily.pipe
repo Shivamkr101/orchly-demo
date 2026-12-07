@@ -1,0 +1,33 @@
+DESCRIPTION >
+    Per-day, per-platform, per-brand mention aggregates for ONE prompt (powers the prompt drawer's
+    Visibility tab). Reads raw events_mentions because the daily rollups carry no prompt_id dimension.
+    Scoped to a single prompt + date window, so the scan is small and partition-pruned by month.
+    Sentiment (positive 100 / neutral 50 / negative 0, from sentiment_label) and rank are returned as SUM + COUNT (not pre-averaged) so the route can re-average over
+    any grouping (per day for the trend, per platform for the table, overall for the KPIs). An execution
+    belongs to exactly one (day, platform), so summing exec_with_brand across platforms/days is exact.
+
+TOKEN "dashboard_read" READ
+
+NODE prompt_brand_daily_node
+SQL >
+    %
+    SELECT
+        toDate(event_time) AS day,
+        platform,
+        brand_id,
+        any(brand_name) AS brand_name,
+        uniq(execution_id) AS exec_with_brand,
+        sum(mention_count) AS mentions,
+        sum(toFloat32(multiIf(sentiment_label = 'positive', 100, sentiment_label = 'negative', 0, 50))) AS sum_sentiment,
+        count() AS cnt_sentiment,
+        sumIf(rank, rank > 0) AS sum_rank,
+        countIf(rank > 0) AS cnt_rank
+    FROM events_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND prompt_id = {{String(prompt_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY day, platform, brand_id
+
+TYPE endpoint

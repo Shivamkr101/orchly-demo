@@ -1,0 +1,72 @@
+DESCRIPTION >
+    GA4 per-dimension table from the EXACT single-dimension breakdowns (ga_breakdowns_daily). Used for the
+    Pages / Sources / Channels / Countries / Devices tabs when NO cross-dimension filter is active, so unique
+    visitors are exact. `dimension` = page | source | medium | channel | country | device. current vs previous
+    + % change, sorted + paginated. Both periods come from ONE scan (sumIf per period); a value seen only in
+    the previous period is dropped (the same rows as a current LEFT JOIN previous).
+
+TOKEN "dashboard_read" READ
+
+NODE ga_dimension_breakdown_periods
+SQL >
+    %
+    SELECT value AS dim,
+        countIf(in_cur) AS cur_rows,
+        sumIf(sessions, in_cur) AS sessions_sum, sumIf(active_users, in_cur) AS users_sum,
+        sumIf(screen_page_views, in_cur) AS views_sum, sumIf(key_events, in_cur) AS conv_sum,
+        sumIf(total_revenue, in_cur) AS rev_sum,
+        sumIf(sessions, in_prev) AS p_sessions_sum, sumIf(active_users, in_prev) AS p_users_sum,
+        sumIf(screen_page_views, in_prev) AS p_views_sum, sumIf(key_events, in_prev) AS p_conv_sum,
+        sumIf(total_revenue, in_prev) AS p_rev_sum
+    FROM
+    (
+        SELECT value, sessions, active_users, screen_page_views, key_events, total_revenue,
+            date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}} AS in_cur,
+            date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}} AS in_prev
+        FROM ga_breakdowns_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND property_id = {{String(property_id, required=True)}}
+          AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_breakdowns_daily' AND source_key = {{String(property_id, required=True)}} GROUP BY date)
+               OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_breakdowns_daily' AND source_key = {{String(property_id, required=True)}}))
+          AND dimension = {{String(dimension, 'page', required=True)}}
+          AND (date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+               OR date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}})
+    )
+    GROUP BY dim
+    HAVING cur_rows > 0
+
+NODE ga_dimension_breakdown_joined
+SQL >
+    %
+    SELECT dim, sessions, users, views, conversions, revenue,
+        sessions_change, users_change, views_change, conversions_change, revenue_change, total_rows
+    FROM
+    (
+        SELECT *,
+            multiIf(
+                {{String(sort_metric, 'sessions')}} = 'users', toFloat64(users),
+                {{String(sort_metric, 'sessions')}} = 'views', toFloat64(views),
+                {{String(sort_metric, 'sessions')}} = 'conversions', toFloat64(conversions),
+                {{String(sort_metric, 'sessions')}} = 'revenue', revenue,
+                toFloat64(sessions)
+            ) AS sort_value,
+            count() OVER () AS total_rows
+        FROM
+        (
+            SELECT
+                dim,
+                sessions_sum AS sessions, users_sum AS users, views_sum AS views,
+                conv_sum AS conversions, rev_sum AS revenue,
+                round(if(p_sessions_sum > 0, 100 * (sessions_sum - p_sessions_sum) / p_sessions_sum, NULL), 2) AS sessions_change,
+                round(if(p_users_sum > 0, 100 * (users_sum - p_users_sum) / p_users_sum, NULL), 2) AS users_change,
+                round(if(p_views_sum > 0, 100 * (views_sum - p_views_sum) / p_views_sum, NULL), 2) AS views_change,
+                round(if(p_conv_sum > 0, 100 * (conv_sum - p_conv_sum) / p_conv_sum, NULL), 2) AS conversions_change,
+                round(if(p_rev_sum > 0, 100 * (rev_sum - p_rev_sum) / p_rev_sum, NULL), 2) AS revenue_change
+            FROM ga_dimension_breakdown_periods
+        )
+    )
+    ORDER BY sort_value {% if defined(sort_dir) and sort_dir == 'asc' %} ASC {% else %} DESC {% end %} NULLS LAST
+    LIMIT {{Int32(limit, 25)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

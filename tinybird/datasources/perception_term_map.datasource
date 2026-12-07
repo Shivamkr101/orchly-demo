@@ -1,0 +1,22 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Mirror of Postgres perception_terms -> perception_groups: which editable group each normalised
+    term belongs to, with the group label denormalised so read pipes group without a second lookup.
+    Written whenever grouping, a rename, merge, move or hide changes; the latest version wins (FINAL).
+    group_id = '' means unassigned.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `kind` LowCardinality(String) `json:$.kind`,
+    `term_key` String `json:$.term_key`,
+    `group_id` String `json:$.group_id`,
+    `group_label` String `json:$.group_label`,
+    `group_origin` LowCardinality(String) `json:$.group_origin`,
+    `hidden` UInt8 `json:$.hidden`,
+    `version` UInt64 `json:$.version`
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "version"
+ENGINE_PARTITION_KEY ""
+ENGINE_SORTING_KEY "workspace_id, kind, term_key"

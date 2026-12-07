@@ -1,0 +1,60 @@
+DESCRIPTION >
+    The URLs one issue affects, with the per-URL detail behind each one, for the issue drawer.
+
+    Ordered so the ones that matter are first, and joined to the crawl's snapshot for one column:
+    `check_values`, a JSON blob keyed by check id. The drawer reads its own check's entry and builds
+    a column per key, so a title-length finding shows the measured pixel width and the limit on the
+    very rows that broke it. Without this the affected-URL list was a list of links and the evidence
+    lived only in the aggregate.
+
+    Deliberately ONE column and not the rest of the snapshot. The first cut of this returned status
+    code, content type, depth, indexability and word counts as well, which turned the panel into a
+    second Pages tab: five columns whose meaning has to be explained before any of them help with
+    the finding in front of you. The page detail belongs on the Pages tab, which is where it is.
+
+    The join is a prefix lookup, not a scan. The instances node picks the page of url_hashes first,
+    and the snapshot node is filtered by (workspace, site, crawl, url_hash IN ...), which is exactly
+    the sorting key of audit_url_snapshots. This is the pipe the get_issue tool's comment said was
+    needed before per-URL values could be read without pulling a whole crawl to look at forty rows.
+
+    workspace_id is passed by the API route from the Postgres row RLS already authorised, never
+    from the request. Tinybird has no row-level security, so that discipline is the only thing
+    standing between an issue id and another tenant's data.
+
+TOKEN "dashboard_read" READ
+
+NODE instances
+SQL >
+    %
+    SELECT url, url_hash, state, clicks_28d, citations_30d
+    FROM audit_issue_instances
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_id = {{String(site_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND issue_id = {{String(issue_id, 'none', required=True)}}
+      AND crawl_id = {{UInt64(crawl_id, 0, required=True)}}
+      {% if defined(state) %} AND state = {{String(state)}} {% end %}
+    ORDER BY clicks_28d DESC, citations_30d DESC
+    LIMIT {{Int32(limit, 100)}}
+
+NODE out
+SQL >
+    %
+    SELECT
+        i.url,
+        i.url_hash,
+        i.state,
+        i.clicks_28d,
+        i.citations_30d,
+        s.check_values
+    FROM instances AS i
+    LEFT JOIN (
+        SELECT url_hash, check_values
+        FROM audit_url_snapshots
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND site_id = {{String(site_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND crawl_id = {{UInt64(crawl_id, 0, required=True)}}
+          AND url_hash IN (SELECT url_hash FROM instances)
+    ) AS s ON i.url_hash = s.url_hash
+    ORDER BY i.clicks_28d DESC, i.citations_30d DESC
+
+TYPE endpoint

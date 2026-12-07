@@ -1,0 +1,104 @@
+DESCRIPTION >
+    The Citations tab in one request. Replaces citations_by_domain + citations_domain_daily +
+    citations_content_types + citations_source_types + executions_timeseries (the "% used"
+    denominator), which the route called in two waves, the second one uncached.
+
+    Rows are tagged by `section`:
+      domain        k=source_domain: total_citations, unique_executions, is_own_domain, platforms,
+                    source_type, avg_position (content_type / source_type filters apply, as in
+                    citations_by_domain), plus the per-day sparkline as parallel arrays `days` /
+                    `day_citations` (topic / platform filters only, as in citations_domain_daily)
+      content_type  k=content_type, n = citations
+      source_type   k=source_type, n = citations
+      total         n = total executions (the sum of per-day distinct executions, as the route summed
+                    executions_timeseries)
+
+TOKEN "dashboard_read" READ
+
+NODE co_domain_agg
+SQL >
+    %
+    SELECT
+        source_domain,
+        count() AS total_citations,
+        uniq(execution_id) AS unique_executions,
+        max(is_primary_domain) AS is_own_domain,
+        groupUniqArray(platform) AS platforms,
+        any(source_type) AS source_type,
+        round(avg(position), 1) AS avg_position
+    FROM events_citations
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) {% end %}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(content_type) %} AND content_type = {{String(content_type)}} {% end %}
+      {% if defined(source_type) %} AND source_type = {{String(source_type)}} {% end %}
+    GROUP BY source_domain
+    ORDER BY total_citations DESC, source_domain
+    LIMIT {{Int32(limit, 2000)}}
+
+NODE co_domain_daily
+SQL >
+    %
+    SELECT source_domain, groupArray(toString(day)) AS days, groupArray(citations) AS day_citations
+    FROM (
+        SELECT source_domain, toDate(event_time) AS day, count() AS citations
+        FROM events_citations
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) {% end %}
+          AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+          {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+        GROUP BY source_domain, day
+        ORDER BY day
+    )
+    GROUP BY source_domain
+
+NODE co_type_counts
+SQL >
+    %
+    SELECT 'content_type' AS section, toString(content_type) AS k, count() AS n
+    FROM events_citations
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) {% end %}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY content_type
+    UNION ALL
+    SELECT 'source_type' AS section, toString(source_type) AS k, count() AS n
+    FROM events_citations
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) {% end %}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY source_type
+    UNION ALL
+    SELECT 'total' AS section, '' AS k, toUInt64(sum(per_day)) AS n
+    FROM (
+        SELECT day, uniqMerge(executions) AS per_day
+        FROM scoped_executions_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+          {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        GROUP BY day
+    )
+
+NODE citations_overview_node
+SQL >
+    SELECT
+        'domain' AS section, a.source_domain AS k,
+        a.total_citations, a.unique_executions, a.is_own_domain, a.platforms, a.source_type, a.avg_position,
+        d.days, d.day_citations, toUInt64(0) AS n
+    FROM co_domain_agg AS a
+    LEFT JOIN co_domain_daily AS d ON d.source_domain = a.source_domain
+    UNION ALL
+    SELECT section, k,
+        toUInt64(0), toUInt64(0), toUInt8(0), CAST([] AS Array(String)), '', CAST(NULL AS Nullable(Float64)),
+        CAST([] AS Array(String)), CAST([] AS Array(UInt64)), n
+    FROM co_type_counts
+
+TYPE endpoint

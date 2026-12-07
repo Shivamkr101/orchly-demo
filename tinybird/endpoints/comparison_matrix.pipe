@@ -1,0 +1,27 @@
+DESCRIPTION >
+    Comparison tab matrix: brand x platform mentions (and executions) for a selected set of brands.
+    The app passes the brands to compare (own + chosen competitors) via the `brands` array param;
+    omit it to get every brand. The UI pivots brand_id x platform.
+
+TOKEN "dashboard_read" READ
+
+NODE comparison_matrix_node
+SQL >
+    %
+    SELECT
+        brand_id,
+        argMaxMerge(brand_name) AS brand_name,
+        platform,
+        sumMerge(total_mentions) AS mentions,
+        uniqMerge(executions_with_brand) AS executions_with_brand,
+        round(avgIfMerge(avg_rank), 2) AS avg_rank,
+        round(avgMerge(avg_sentiment), 1) AS avg_sentiment
+    FROM scoped_mentions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(brands) %} AND brand_id IN {{Array(brands, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY brand_id, platform
+    ORDER BY brand_id, platform
+
+TYPE endpoint

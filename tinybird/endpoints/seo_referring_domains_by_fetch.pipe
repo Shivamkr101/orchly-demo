@@ -1,0 +1,20 @@
+DESCRIPTION >
+    SEO Research: the referring domains of a target from one fetch, strongest first.
+    GLOBAL public SEO data: workspace_id is required (every read is tied to a signed-in member) but
+    does not filter, because these rows belong to no workspace. Reads name exact fetch_ids from
+    Postgres seo_coverage, so a part-written fetch is never served.
+
+TOKEN "dashboard_read" READ
+
+NODE seo_referring_domains_by_fetch_node
+SQL >
+    %
+    SELECT fetch_id, target, referring_domain, rank, backlinks, dofollow_backlinks, spam_score, first_seen
+    FROM seo_referring_domains
+    WHERE {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} != ''
+      AND target = {{String(target, required=True)}}
+      AND fetch_id IN (SELECT arrayJoin(arrayMap(x -> toUUIDOrZero(x), {{Array(fetch_ids, 'String', required=True)}})))
+    ORDER BY rank DESC, backlinks DESC
+    LIMIT {{Int32(limit, 1000)}}
+
+TYPE endpoint

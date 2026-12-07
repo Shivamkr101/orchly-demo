@@ -1,0 +1,9 @@
+# Tinybird CLI auth / local creds — never commit
+.tinyb
+.env.local
+.env
+*.token
+
+# Tinybird local/build artifacts
+.tinyb_*
+.tb_*

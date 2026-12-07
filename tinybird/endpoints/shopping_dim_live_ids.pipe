@@ -1,0 +1,17 @@
+DESCRIPTION >
+    Product ids a workspace's dim_shopping_products currently serves (latest version, not retracted).
+    Read by the catalog sync (src/lib/shopping/catalog/sync.ts) to retract rows Postgres no longer
+    has. Replaces a /v0/sql read that needed the admin token.
+
+TOKEN "dashboard_read" READ
+
+NODE shopping_dim_live_ids_node
+SQL >
+    %
+    SELECT toString(product_id) AS id
+    FROM dim_shopping_products FINAL
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND is_deleted = 0
+    LIMIT {{Int32(limit, 1000000)}}
+
+TYPE endpoint

@@ -1,0 +1,86 @@
+DESCRIPTION >
+    Shopping -> Brands, the grain-free half in one scan: every brand's current-window leaderboard
+    figures and card-slot counts (position frequency) beside the same brand's previous-window figures,
+    plus the shopping-execution denominators for both windows. Replaces shopping_brand_leaderboard,
+    shopping_brand_visibility and shopping_position_frequency, each run twice (current and previous).
+    One read of scoped_shopping_brand_daily from prev_from to date_to, split with -MergeIf; the
+    previous window is [prev_from, date_from). Share of voice in each window is over ALL brands of
+    that window (Unbranded / Other included). Only brands with current appearances are returned: the
+    top `limit` (unbranded last) plus the selected `brand_id`, whatever its rank.
+
+TOKEN "dashboard_read" READ
+
+NODE agg
+SQL >
+    %
+    SELECT
+        brand_id,
+        argMaxMerge(s.brand_name) AS brand_name,
+        countMergeIf(s.product_rows, day >= {{Date(date_from)}}) AS appearances,
+        uniqMergeIf(s.executions_with_brand, day >= {{Date(date_from)}}) AS executions_with_brand,
+        ifNotFinite(round(avgIfMergeIf(s.avg_position, day >= {{Date(date_from)}}), 2), 0) AS avg_position,
+        round(sumIfMergeIf(s.recip_position, day >= {{Date(date_from)}}), 3) AS reciprocal_position_sum,
+        ifNotFinite(round(avgIfMergeIf(s.avg_rating, day >= {{Date(date_from)}}), 2), 0) AS avg_rating,
+        sumMergeIf(s.primary_rows, day >= {{Date(date_from)}}) > 0 AS is_own_brand,
+        sumIfMergeIf(s.first_card, day >= {{Date(date_from)}}) AS first_card,
+        sumIfMergeIf(s.second_card, day >= {{Date(date_from)}}) AS second_card,
+        sumIfMergeIf(s.third_card, day >= {{Date(date_from)}}) AS third_card,
+        sumIfMergeIf(s.fourplus_card, day >= {{Date(date_from)}}) AS fourplus_card,
+        countMergeIf(s.product_rows, day < {{Date(date_from)}}) AS prev_appearances,
+        uniqMergeIf(s.executions_with_brand, day < {{Date(date_from)}}) AS prev_executions_with_brand,
+        ifNotFinite(round(avgIfMergeIf(s.avg_position, day < {{Date(date_from)}}), 2), 0) AS prev_avg_position
+    FROM scoped_shopping_brand_daily AS s
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(prev_from, required=True)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY brand_id
+
+NODE shares
+SQL >
+    SELECT
+        *,
+        brand_id = toUUID('00000000-0000-0000-0000-000000000000') AS is_unbranded,
+        round(100 * appearances / nullIf(sum(appearances) OVER (), 0), 2) AS share_of_voice,
+        round(100 * prev_appearances / nullIf(sum(prev_appearances) OVER (), 0), 2) AS prev_share_of_voice
+    FROM agg
+
+NODE ranked
+SQL >
+    SELECT *, row_number() OVER (ORDER BY is_unbranded ASC, appearances DESC, brand_id) AS rank
+    FROM shares
+    WHERE appearances > 0
+
+NODE totals
+SQL >
+    %
+    SELECT
+        uniqMergeIf(shopping_executions, day >= {{Date(date_from)}}) AS total_shopping_executions,
+        uniqMergeIf(shopping_executions, day < {{Date(date_from)}}) AS prev_total_shopping_executions
+    FROM scoped_shopping_signals_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(prev_from, required=True)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+
+NODE result
+SQL >
+    %
+    SELECT
+        r.brand_id AS brand_id, r.brand_name AS brand_name, r.rank AS rank,
+        r.appearances AS appearances, r.executions_with_brand AS executions_with_brand,
+        r.avg_position AS avg_position, r.reciprocal_position_sum AS reciprocal_position_sum,
+        r.avg_rating AS avg_rating, r.is_own_brand AS is_own_brand, r.is_unbranded AS is_unbranded,
+        r.share_of_voice AS share_of_voice,
+        r.first_card AS first_card, r.second_card AS second_card, r.third_card AS third_card, r.fourplus_card AS fourplus_card,
+        r.prev_appearances AS prev_appearances, r.prev_executions_with_brand AS prev_executions_with_brand,
+        r.prev_avg_position AS prev_avg_position, r.prev_share_of_voice AS prev_share_of_voice,
+        t.total_shopping_executions AS total_shopping_executions,
+        t.prev_total_shopping_executions AS prev_total_shopping_executions
+    FROM ranked AS r
+    CROSS JOIN totals AS t
+    WHERE r.rank <= {{Int32(limit, 100)}}
+      {% if defined(brand_id) %} OR toString(r.brand_id) = {{String(brand_id)}} {% end %}
+    ORDER BY r.rank
+
+TYPE endpoint

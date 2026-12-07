@@ -1,0 +1,46 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    GA4 traffic cube — one row per (date, page, device, country, channel, source, medium) for a property.
+    The SLICEABLE fact: any dashboard tab is a GROUP BY and ANY dimension filter is a WHERE. NO eventName
+    here (session metrics would double-count across events — events live in ga_events_daily).
+
+    Additive metrics (sessions, screen_page_views, engaged_sessions, user_engagement_duration, event_count,
+    key_events, total_revenue, purchase_revenue) sum correctly across any slice. UNIQUE metrics (active_users,
+    new_users) are NOT additive — summing across the cube double-counts people; for the exact headline/per-dim
+    uniques use ga_breakdowns_daily. Ratio metrics (avg duration, bounce/engagement/conversion rate) are derived
+    on read, never stored.
+
+    Re-syncs append a new version of each day (fresh ingested_at) and commit it in slice_commits; readers
+    keep only the committed version, so a re-synced day never double counts and combos GA4 no longer
+    returns don't linger. ReplacingMergeTree(ingested_at) drops superseded rows on merge. source_engine ('data_api' | 'bq_export') + is_sampled keep the table
+    source-agnostic so a BigQuery event-level provider can populate it later with zero schema change.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `property_id` LowCardinality(String) `json:$.property_id`,
+    `date` Date `json:$.date`,
+    `page` String `json:$.page`,
+    `device` LowCardinality(String) `json:$.device`,
+    `country` LowCardinality(String) `json:$.country`,
+    `channel` LowCardinality(String) `json:$.channel`,
+    `source` String `json:$.source`,
+    `medium` LowCardinality(String) `json:$.medium`,
+    `sessions` UInt32 `json:$.sessions`,
+    `active_users` UInt32 `json:$.active_users`,
+    `new_users` UInt32 `json:$.new_users`,
+    `screen_page_views` UInt32 `json:$.screen_page_views`,
+    `engaged_sessions` UInt32 `json:$.engaged_sessions`,
+    `user_engagement_duration` Float64 `json:$.user_engagement_duration`,
+    `event_count` UInt32 `json:$.event_count`,
+    `key_events` Float64 `json:$.key_events`,
+    `total_revenue` Float64 `json:$.total_revenue`,
+    `purchase_revenue` Float64 `json:$.purchase_revenue`,
+    `source_engine` LowCardinality(String) `json:$.source_engine`,
+    `is_sampled` UInt8 `json:$.is_sampled`,
+    `ingested_at` DateTime `json:$.ingested_at`
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "ingested_at"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, property_id, date, page, device, country, channel, source, medium"

@@ -1,0 +1,37 @@
+DESCRIPTION >
+    Per perception prompt: answers collected, statements found, claims judged and contradicted, and
+    when it last ran. Feeds the Prompts > Perception table.
+
+TOKEN "dashboard_read" READ
+
+NODE perception_prompt_stats_node
+SQL >
+    %
+    SELECT
+        a.prompt_id AS prompt_id,
+        uniqExact(a.answer_id) AS answers,
+        max(a.event_time) AS last_run,
+        groupUniqArray(a.platform) AS platforms,
+        any(st.statements) AS statements,
+        any(st.claims) AS claims,
+        any(st.contradicted) AS contradicted
+    FROM perception_answers a
+    LEFT JOIN (
+        SELECT
+            s.prompt_id AS prompt_id,
+            count() AS statements,
+            countIf(s.kind = 'claim') AS claims,
+            countIf(v.verdict = 'contradicted') AS contradicted
+        FROM perception_statements s
+        LEFT JOIN (
+            SELECT statement_id, verdict FROM perception_verdicts FINAL WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+        ) v ON s.statement_id = v.statement_id
+        WHERE s.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(date_from) %} AND toDate(s.event_time) >= {{Date(date_from)}} {% end %}
+        GROUP BY s.prompt_id
+    ) st ON a.prompt_id = st.prompt_id
+    WHERE a.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(date_from) %} AND toDate(a.event_time) >= {{Date(date_from)}} {% end %}
+    GROUP BY a.prompt_id
+
+TYPE endpoint

@@ -1,0 +1,33 @@
+DESCRIPTION >
+    Incrementally aggregates events_product_mentions into rollup_product_daily on insert.
+
+NODE node_mv_product_daily
+SQL >
+    SELECT
+        workspace_id,
+        product_id,
+        platform,
+        topic_id,
+        country,
+        currency,
+        toDate(event_time) AS day,
+        argMaxState(product_name, event_time) AS product_name,
+        argMaxState(brand_id, event_time) AS brand_id,
+        argMaxState(brand_name, event_time) AS brand_name,
+        argMaxIfState(image_url, event_time, toUInt8(image_url != '')) AS image_url,
+        uniqState(execution_id) AS appearances,
+        toUInt64(count()) AS rows,
+        toUInt64(countIf(position = 1)) AS wins,
+        toUInt64(sumIf(position, position > 0)) AS position_sum,
+        toUInt64(countIf(position > 0)) AS position_n,
+        toFloat64(sumIf(rating, rating > 0)) AS rating_sum,
+        toUInt64(countIf(rating > 0)) AS rating_n,
+        toFloat64(sumIf(mentioned_price, mentioned_price > 0)) AS price_sum,
+        toUInt64(countIf(mentioned_price > 0)) AS price_n,
+        toUInt64(countIf(source != 'answer')) AS carousel_rows,
+        toUInt64(countIf(source != 'carousel')) AS answer_rows
+    FROM events_product_mentions
+    GROUP BY workspace_id, product_id, platform, topic_id, country, currency, day
+
+TYPE materialized
+DATASOURCE rollup_product_daily

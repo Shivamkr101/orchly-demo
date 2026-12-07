@@ -1,0 +1,22 @@
+DESCRIPTION >
+    Incrementally aggregates events_citations into rollup_citations_daily on insert.
+    brand_id NULL (source maps to no known brand) collapses to the zero-UUID in the rollup key.
+
+NODE node_mv_citations_daily
+SQL >
+    SELECT
+        workspace_id,
+        source_domain,
+        ifNull(brand_id, toUUID('00000000-0000-0000-0000-000000000000')) AS brand_id,
+        platform,
+        topic_id,
+        toDate(event_time) AS day,
+        countState() AS citation_rows,
+        uniqState(execution_id) AS executions_with_citation,
+        avgState(position) AS avg_position,
+        sumState(is_primary_domain) AS primary_citations
+    FROM events_citations
+    GROUP BY workspace_id, source_domain, brand_id, platform, topic_id, day
+
+TYPE materialized
+DATASOURCE rollup_citations_daily

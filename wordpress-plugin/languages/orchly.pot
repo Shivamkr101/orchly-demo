@@ -1,0 +1,930 @@
+# Copyright (C) 2026 Orchly
+# This file is distributed under the GPL-2.0-or-later.
+msgid ""
+msgstr ""
+"Project-Id-Version: Orchly AI 4.0.3\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/orchly\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-09-14T17:06:07+00:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.12.0\n"
+"X-Domain: orchly\n"
+
+#. Plugin Name of the plugin
+#: orchly.php
+#: admin/views/layout.php:38
+#: admin/views/layout.php:46
+#: src/Admin/Admin.php:52
+#: src/Admin/Admin.php:53
+msgid "Orchly AI"
+msgstr ""
+
+#. Plugin URI of the plugin
+#. Author URI of the plugin
+#: orchly.php
+msgid "https://orchly.ai"
+msgstr ""
+
+#. Description of the plugin
+#: orchly.php
+msgid "Publish content from Orchly, apply SEO and AI search fixes with one-click undo, and track AI crawler and AI assistant traffic."
+msgstr ""
+
+#. Author of the plugin
+#: orchly.php
+msgid "Orchly"
+msgstr ""
+
+#: admin/views/change-table.php:22
+msgid "No changes yet"
+msgstr ""
+
+#: admin/views/change-table.php:23
+msgid "Anything Orchly publishes or fixes shows up here."
+msgstr ""
+
+#: admin/views/change-table.php:33
+#: admin/views/overview.php:203
+msgid "Change"
+msgstr ""
+
+#: admin/views/change-table.php:34
+msgid "Where"
+msgstr ""
+
+#: admin/views/change-table.php:35
+msgid "Before and after"
+msgstr ""
+
+#: admin/views/change-table.php:36
+msgid "When"
+msgstr ""
+
+#: admin/views/change-table.php:37
+#: admin/views/change-table.php:83
+msgid "Undo"
+msgstr ""
+
+#: admin/views/change-table.php:55
+msgid "(no title)"
+msgstr ""
+
+#: admin/views/change-table.php:57
+msgid "Deleted post"
+msgstr ""
+
+#: admin/views/change-table.php:62
+msgid "Whole site"
+msgstr ""
+
+#: admin/views/change-table.php:77
+msgid "in WordPress"
+msgstr ""
+
+#: admin/views/change-table.php:83
+msgid "Move to trash"
+msgstr ""
+
+#: admin/views/change-table.php:86
+#: src/Admin/Admin.php:90
+msgid "Undone"
+msgstr ""
+
+#: admin/views/changes.php:19
+msgid "All"
+msgstr ""
+
+#: admin/views/changes.php:20
+msgid "SEO"
+msgstr ""
+
+#: admin/views/changes.php:21
+msgid "Content edits"
+msgstr ""
+
+#: admin/views/changes.php:22
+msgid "Publishing"
+msgstr ""
+
+#: admin/views/changes.php:23
+#: admin/views/layout.php:33
+#: admin/views/redirects.php:20
+#: admin/views/settings.php:110
+msgid "Redirects"
+msgstr ""
+
+#: admin/views/changes.php:24
+#: admin/views/settings.php:111
+#: admin/views/settings.php:208
+#: src/Admin/Admin.php:433
+msgid "robots.txt"
+msgstr ""
+
+#: admin/views/changes.php:42
+#: admin/views/layout.php:32
+msgid "Changes"
+msgstr ""
+
+#: admin/views/changes.php:43
+msgid "Each row keeps the value it replaced. Undo puts it back."
+msgstr ""
+
+#: admin/views/changes.php:70
+msgid "Previous"
+msgstr ""
+
+#: admin/views/changes.php:71
+msgid "Next"
+msgstr ""
+
+#: admin/views/connect-form.php:16
+#: admin/views/settings.php:49
+msgid "Connection key"
+msgstr ""
+
+#: admin/views/layout.php:21
+msgid "Connected"
+msgstr ""
+
+#: admin/views/layout.php:23
+#: admin/views/layout.php:25
+msgid "Needs attention"
+msgstr ""
+
+#: admin/views/layout.php:27
+#: admin/views/settings.php:211
+msgid "Not connected"
+msgstr ""
+
+#: admin/views/layout.php:31
+msgid "Overview"
+msgstr ""
+
+#: admin/views/layout.php:34
+msgid "Settings"
+msgstr ""
+
+#: admin/views/layout.php:55
+msgid "Open Orchly"
+msgstr ""
+
+#: admin/views/layout.php:61
+msgid "Orchly sections"
+msgstr ""
+
+#: admin/views/overview.php:23
+#: admin/views/settings.php:53
+msgid "Connect"
+msgstr ""
+
+#: admin/views/overview.php:25
+msgid "WordPress's security keys changed, so the saved connection key can no longer be read. Paste the key again to reconnect."
+msgstr ""
+
+#: admin/views/overview.php:35
+msgid "Connect this site to Orchly"
+msgstr ""
+
+#: admin/views/overview.php:36
+msgid "Publish content, apply SEO fixes with undo, and track AI traffic."
+msgstr ""
+
+#: admin/views/overview.php:45
+msgid "In Orchly, open Settings, then Integrations, then WordPress."
+msgstr ""
+
+#: admin/views/overview.php:46
+msgid "Click Generate key and copy it."
+msgstr ""
+
+#: admin/views/overview.php:47
+msgid "Paste it above and click Connect."
+msgstr ""
+
+#: admin/views/overview.php:69
+msgid "A page cache"
+msgstr ""
+
+#. translators: %s: Orchly workspace name.
+#: admin/views/overview.php:80
+#, php-format
+msgid "Connected to %s"
+msgstr ""
+
+#. translators: %s: Orchly workspace name.
+#: admin/views/overview.php:80
+msgid "your workspace"
+msgstr ""
+
+#. translators: %s: time since last check, like "5 minutes ago".
+#: admin/views/overview.php:86
+#, php-format
+msgid "Last checked %s"
+msgstr ""
+
+#: admin/views/overview.php:95
+msgid "Check again"
+msgstr ""
+
+#. translators: %s: the site address the key was connected on.
+#: admin/views/overview.php:103
+#, php-format
+msgid "This key was connected on %s, not this address. If this is a staging copy, generate a separate key for it in Orchly."
+msgstr ""
+
+#: admin/views/overview.php:112
+msgid "Replace the key"
+msgstr ""
+
+#: admin/views/overview.php:119
+msgid "Orchly cannot reach this site."
+msgstr ""
+
+#: admin/views/overview.php:121
+msgid "Publishing and fixes will fail until it can. A security plugin or firewall blocking /wp-json/ is the usual cause."
+msgstr ""
+
+#: admin/views/overview.php:128
+msgid "Yoast SEO, Rank Math, All in One SEO, SEOPress and The SEO Framework are supported."
+msgstr ""
+
+#. translators: %s: page cache name.
+#: admin/views/overview.php:136
+#, php-format
+msgid "%s serves cached pages without running WordPress, so AI crawler visits to cached pages are not counted. Visits from AI assistants still are."
+msgstr ""
+
+#: admin/views/overview.php:147
+msgid "Content published"
+msgstr ""
+
+#: admin/views/overview.php:147
+msgid "New posts and pages Orchly added to this site in the last 30 days."
+msgstr ""
+
+#: admin/views/overview.php:148
+msgid "Content updated"
+msgstr ""
+
+#: admin/views/overview.php:148
+msgid "Existing posts and pages Orchly updated on this site in the last 30 days."
+msgstr ""
+
+#: admin/views/overview.php:156
+#: admin/views/settings.php:155
+msgid "AI traffic"
+msgstr ""
+
+#: admin/views/overview.php:157
+msgid "Last 30 days, compared with the 30 days before."
+msgstr ""
+
+#: admin/views/overview.php:159
+msgid "View in Orchly"
+msgstr ""
+
+#: admin/views/overview.php:166
+#: src/Admin/Admin.php:94
+msgid "Bot"
+msgstr ""
+
+#: admin/views/overview.php:167
+#: src/Admin/Admin.php:95
+msgid "Human"
+msgstr ""
+
+#: admin/views/overview.php:178
+msgid "Content"
+msgstr ""
+
+#: admin/views/overview.php:179
+msgid "Last 30 days."
+msgstr ""
+
+#: admin/views/overview.php:200
+msgid "What Orchly can do here"
+msgstr ""
+
+#: admin/views/overview.php:201
+msgid "What this site can take, narrowed by what you allow under Settings."
+msgstr ""
+
+#: admin/views/overview.php:206
+msgid "Turned off in Settings"
+msgstr ""
+
+#: admin/views/overview.php:210
+msgid "Create posts, pages and custom post types"
+msgstr ""
+
+#: admin/views/overview.php:213
+msgid "Publish them live"
+msgstr ""
+
+#: admin/views/overview.php:213
+msgid "Publish live: off, so Orchly saves drafts for you to review"
+msgstr ""
+
+#: admin/views/overview.php:215
+msgid "Update existing posts and pages"
+msgstr ""
+
+#. translators: %s: SEO plugin name, or WordPress.
+#: admin/views/overview.php:220
+#, php-format
+msgid "Set titles, descriptions, canonical URLs, robots and schema through %s"
+msgstr ""
+
+#. translators: %s: SEO plugin name, or WordPress.
+#: admin/views/overview.php:220
+msgid "WordPress"
+msgstr ""
+
+#: admin/views/overview.php:226
+msgid "robots.txt is a file on disk, so it has to be edited on the server"
+msgstr ""
+
+#: admin/views/overview.php:226
+msgid "robots.txt is not served by WordPress on this install"
+msgstr ""
+
+#: admin/views/overview.php:227
+msgid "Edit robots.txt"
+msgstr ""
+
+#: admin/views/overview.php:229
+msgid "Add and remove redirects"
+msgstr ""
+
+#: admin/views/overview.php:232
+msgid "Track AI crawlers and visits from AI assistants"
+msgstr ""
+
+#: admin/views/overview.php:232
+msgid "AI traffic tracking is turned off in Settings"
+msgstr ""
+
+#: admin/views/overview.php:253
+msgid "Recent changes"
+msgstr ""
+
+#: admin/views/overview.php:254
+msgid "Everything Orchly changed on this site, with undo."
+msgstr ""
+
+#: admin/views/overview.php:257
+msgid "All changes"
+msgstr ""
+
+#: admin/views/redirects.php:21
+msgid "Rules Orchly added. They run before other redirect plugins."
+msgstr ""
+
+#: admin/views/redirects.php:33
+msgid "No redirects"
+msgstr ""
+
+#: admin/views/redirects.php:34
+msgid "Redirects Orchly adds to fix moved or broken pages appear here."
+msgstr ""
+
+#: admin/views/redirects.php:41
+msgid "From"
+msgstr ""
+
+#: admin/views/redirects.php:42
+msgid "To"
+msgstr ""
+
+#: admin/views/redirects.php:43
+msgid "Type"
+msgstr ""
+
+#: admin/views/redirects.php:44
+msgid "Used"
+msgstr ""
+
+#: admin/views/redirects.php:45
+#: src/Admin/Admin.php:436
+msgid "Updated"
+msgstr ""
+
+#: admin/views/redirects.php:46
+#: admin/views/redirects.php:85
+msgid "Remove"
+msgstr ""
+
+#: admin/views/redirects.php:62
+msgid "Removed page"
+msgstr ""
+
+#: admin/views/redirects.php:70
+msgid "Everything under"
+msgstr ""
+
+#: admin/views/redirects.php:81
+msgid "Remove this redirect? Visitors to the old address will no longer be sent on."
+msgstr ""
+
+#: admin/views/settings.php:32
+msgid "Connection"
+msgstr ""
+
+#: admin/views/settings.php:33
+msgid "The key from Orchly, Settings, Integrations, WordPress. It is stored encrypted."
+msgstr ""
+
+#: admin/views/settings.php:39
+msgid "WordPress's security keys changed, so the saved key can no longer be read. Paste the key again."
+msgstr ""
+
+#: admin/views/settings.php:43
+msgid "Current key"
+msgstr ""
+
+#: admin/views/settings.php:49
+msgid "Replace key"
+msgstr ""
+
+#: admin/views/settings.php:53
+msgid "Save key"
+msgstr ""
+
+#: admin/views/settings.php:61
+msgid "Acts as"
+msgstr ""
+
+#: admin/views/settings.php:67
+msgid "No valid user"
+msgstr ""
+
+#: admin/views/settings.php:74
+msgid "Use my account"
+msgstr ""
+
+#: admin/views/settings.php:81
+#: admin/views/settings.php:86
+msgid "Disconnect"
+msgstr ""
+
+#: admin/views/settings.php:83
+msgid "Disconnect Orchly? Publishing, fixes and tracking stop. Changes already made stay in place."
+msgstr ""
+
+#: admin/views/settings.php:100
+msgid "What Orchly may change"
+msgstr ""
+
+#: admin/views/settings.php:101
+msgid "Anything switched off is refused on this site, whatever is approved in Orchly. Undo always works."
+msgstr ""
+
+#: admin/views/settings.php:106
+msgid "Create posts and pages"
+msgstr ""
+
+#: admin/views/settings.php:106
+msgid "New content from Orchly, as drafts unless publishing is also allowed."
+msgstr ""
+
+#: admin/views/settings.php:107
+msgid "Publish live"
+msgstr ""
+
+#: admin/views/settings.php:107
+msgid "Publish, schedule or make content private. Off means Orchly only saves drafts for you to review."
+msgstr ""
+
+#: admin/views/settings.php:108
+msgid "Edit existing posts and pages"
+msgstr ""
+
+#: admin/views/settings.php:108
+msgid "Update content and fix things like broken links in page bodies."
+msgstr ""
+
+#: admin/views/settings.php:109
+msgid "SEO changes"
+msgstr ""
+
+#: admin/views/settings.php:109
+msgid "Titles, descriptions, canonical URLs, robots directives, social tags and structured data."
+msgstr ""
+
+#: admin/views/settings.php:110
+msgid "Add and remove redirects for moved or removed pages."
+msgstr ""
+
+#: admin/views/settings.php:111
+msgid "Replace the robots.txt WordPress serves."
+msgstr ""
+
+#: admin/views/settings.php:128
+msgid "SEO output"
+msgstr ""
+
+#: admin/views/settings.php:134
+msgid "No SEO plugin is active, so Orchly prints these tags itself."
+msgstr ""
+
+#. translators: %s: SEO plugin name.
+#: admin/views/settings.php:137
+#, php-format
+msgid "Values go through %s, so pages never get duplicate tags."
+msgstr ""
+
+#: admin/views/settings.php:145
+msgid "Show SEO changes from Orchly"
+msgstr ""
+
+#: admin/views/settings.php:146
+msgid "Turning this off hides Orchly titles, descriptions, canonical, robots and schema. Nothing is deleted."
+msgstr ""
+
+#: admin/views/settings.php:156
+msgid "Only AI crawlers and AI assistant visits are sent. No cookies are set."
+msgstr ""
+
+#: admin/views/settings.php:161
+msgid "Count AI crawler visits"
+msgstr ""
+
+#: admin/views/settings.php:162
+msgid "GPTBot, ClaudeBot, PerplexityBot and other crawlers, from the server."
+msgstr ""
+
+#: admin/views/settings.php:168
+msgid "Count visits from AI assistants"
+msgstr ""
+
+#: admin/views/settings.php:169
+msgid "People who clicked through from ChatGPT, Perplexity, Claude, Gemini or Copilot."
+msgstr ""
+
+#: admin/views/settings.php:176
+msgid "Save settings"
+msgstr ""
+
+#: admin/views/settings.php:183
+msgid "Site details"
+msgstr ""
+
+#: admin/views/settings.php:184
+msgid "Useful when contacting Orchly support."
+msgstr ""
+
+#: admin/views/settings.php:192
+msgid "Plugin version"
+msgstr ""
+
+#: admin/views/settings.php:193
+msgid "REST endpoint"
+msgstr ""
+
+#: admin/views/settings.php:194
+msgid "SEO plugins"
+msgstr ""
+
+#. translators: %s: SEO plugin name and version.
+#: admin/views/settings.php:200
+#, php-format
+msgid "%s (not supported)"
+msgstr ""
+
+#: admin/views/settings.php:205
+msgid "None"
+msgstr ""
+
+#: admin/views/settings.php:206
+msgid "Custom fields"
+msgstr ""
+
+#: admin/views/settings.php:206
+msgid "WordPress custom fields only"
+msgstr ""
+
+#: admin/views/settings.php:207
+msgid "Page cache"
+msgstr ""
+
+#: admin/views/settings.php:207
+msgid "None detected"
+msgstr ""
+
+#: admin/views/settings.php:208
+msgid "Served by WordPress"
+msgstr ""
+
+#: admin/views/settings.php:208
+msgid "File on disk"
+msgstr ""
+
+#: admin/views/settings.php:208
+msgid "Not served by WordPress"
+msgstr ""
+
+#: admin/views/settings.php:209
+msgid "Key storage"
+msgstr ""
+
+#: admin/views/settings.php:209
+msgid "Encrypted with this site’s security keys"
+msgstr ""
+
+#: admin/views/settings.php:209
+msgid "Not encrypted (libsodium unavailable)"
+msgstr ""
+
+#: admin/views/settings.php:210
+msgid "Visits waiting"
+msgstr ""
+
+#: admin/views/settings.php:211
+msgid "Workspace ID"
+msgstr ""
+
+#: orchly.php:42
+msgid "Orchly needs PHP 7.4 or newer. Ask your host to upgrade PHP; the plugin is paused until then."
+msgstr ""
+
+#: src/Admin/Admin.php:88
+msgid "Undo this change? The previous value goes back on the site."
+msgstr ""
+
+#: src/Admin/Admin.php:89
+msgid "This was edited after Orchly changed it. Undo anyway and overwrite that edit?"
+msgstr ""
+
+#: src/Admin/Admin.php:91
+msgid "Could not undo this change."
+msgstr ""
+
+#: src/Admin/Admin.php:92
+msgid "Undoing…"
+msgstr ""
+
+#: src/Admin/Admin.php:93
+msgid "Traffic numbers are not available right now. They will show up here once Orchly responds."
+msgstr ""
+
+#: src/Admin/Admin.php:96
+msgid "Visits from AI crawlers such as GPTBot, ClaudeBot and PerplexityBot, counted by this site's server."
+msgstr ""
+
+#: src/Admin/Admin.php:97
+msgid "People who came to this site from an AI assistant such as ChatGPT, Perplexity, Claude, Gemini or Copilot."
+msgstr ""
+
+#: src/Admin/Admin.php:98
+msgid "All platforms"
+msgstr ""
+
+#: src/Admin/Admin.php:99
+msgid "Others"
+msgstr ""
+
+#. translators: %s: number of other AI platforms.
+#: src/Admin/Admin.php:101
+#, php-format
+msgid "%s more"
+msgstr ""
+
+#: src/Admin/Admin.php:102
+msgid "No AI traffic in the last 30 days yet."
+msgstr ""
+
+#: src/Admin/Admin.php:103
+msgid "Daily bot and human visits from AI, last 30 days"
+msgstr ""
+
+#. translators: %s: how long ago the numbers were fetched, like "5 minutes ago".
+#: src/Admin/Admin.php:105
+#, php-format
+msgid "Orchly did not respond, so these are the numbers from %s."
+msgstr ""
+
+#: src/Admin/Admin.php:120
+msgid "Orchly is installed but not connected yet."
+msgstr ""
+
+#: src/Admin/Admin.php:121
+msgid "Connect it"
+msgstr ""
+
+#: src/Admin/Admin.php:124
+msgid "WordPress's security keys changed, so Orchly's saved connection key can no longer be read. Publishing, fixes and tracking are paused."
+msgstr ""
+
+#: src/Admin/Admin.php:125
+msgid "Paste the key again"
+msgstr ""
+
+#: src/Admin/Admin.php:147
+msgid "Open"
+msgstr ""
+
+#: src/Admin/Admin.php:176
+#: src/Admin/Admin.php:197
+#: src/Admin/Admin.php:387
+msgid "You do not have permission to manage Orchly."
+msgstr ""
+
+#: src/Admin/Admin.php:262
+msgid "That is not an Orchly WordPress key. Copy the key that starts with orchly_wp_ from Orchly, Settings, Integrations, WordPress."
+msgstr ""
+
+#. translators: %s: Orchly workspace name.
+#: src/Admin/Admin.php:277
+#, php-format
+msgid "Connected to %s."
+msgstr ""
+
+#. translators: %s: Orchly workspace name.
+#: src/Admin/Admin.php:277
+msgid "your Orchly workspace"
+msgstr ""
+
+#: src/Admin/Admin.php:290
+msgid "Disconnected. Changes Orchly already made stay in place. To revoke the key completely, also disconnect WordPress in Orchly."
+msgstr ""
+
+#: src/Admin/Admin.php:301
+msgid "Connection checked. Everything is working."
+msgstr ""
+
+#: src/Admin/Admin.php:333
+msgid "Settings saved."
+msgstr ""
+
+#: src/Admin/Admin.php:346
+msgid "Orchly now acts as your account."
+msgstr ""
+
+#: src/Admin/Admin.php:369
+msgid "Redirect removed. You can undo this under Changes."
+msgstr ""
+
+#: src/Admin/Admin.php:371
+msgid "Could not remove the redirect."
+msgstr ""
+
+#: src/Admin/Admin.php:424
+msgid "SEO title"
+msgstr ""
+
+#: src/Admin/Admin.php:425
+msgid "Meta description"
+msgstr ""
+
+#: src/Admin/Admin.php:426
+msgid "Canonical URL"
+msgstr ""
+
+#: src/Admin/Admin.php:427
+msgid "Robots directives"
+msgstr ""
+
+#: src/Admin/Admin.php:428
+msgid "Social title"
+msgstr ""
+
+#: src/Admin/Admin.php:429
+msgid "Social description"
+msgstr ""
+
+#: src/Admin/Admin.php:430
+msgid "Social image"
+msgstr ""
+
+#: src/Admin/Admin.php:431
+msgid "Structured data"
+msgstr ""
+
+#: src/Admin/Admin.php:432
+msgid "Page content"
+msgstr ""
+
+#: src/Admin/Admin.php:434
+msgid "Redirect"
+msgstr ""
+
+#: src/Admin/Admin.php:435
+msgid "Published"
+msgstr ""
+
+#: src/Admin/Admin.php:468
+msgid "Previous body"
+msgstr ""
+
+#: src/Admin/Admin.php:468
+msgid "Edited body"
+msgstr ""
+
+#: src/Admin/Admin.php:474
+msgid "(large value)"
+msgstr ""
+
+#: src/Admin/Admin.php:477
+msgid "No redirect"
+msgstr ""
+
+#: src/Admin/Admin.php:477
+#: src/Admin/Admin.php:516
+msgid "Not set"
+msgstr ""
+
+#: src/Admin/Admin.php:480
+msgid "Gone (410)"
+msgstr ""
+
+#: src/Admin/Admin.php:492
+msgid "JSON-LD"
+msgstr ""
+
+#: src/Admin/Admin.php:492
+msgid "(replaces plugin schema)"
+msgstr ""
+
+#. translators: %d: number of fields.
+#: src/Admin/Admin.php:499
+#, php-format
+msgid "%d field"
+msgid_plural "%d fields"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/Admin/Admin.php:513
+msgid "Several fields, including the body"
+msgstr ""
+
+#: src/Admin/Admin.php:519
+msgid "Title"
+msgstr ""
+
+#: src/Admin/Admin.php:520
+msgid "Body"
+msgstr ""
+
+#: src/Admin/Admin.php:521
+msgid "Excerpt"
+msgstr ""
+
+#: src/Admin/Admin.php:522
+msgid "Slug"
+msgstr ""
+
+#: src/Admin/Admin.php:523
+msgid "Status"
+msgstr ""
+
+#: src/Admin/Admin.php:524
+msgid "Date"
+msgstr ""
+
+#: src/Admin/Admin.php:525
+msgid "Author"
+msgstr ""
+
+#: src/Admin/Admin.php:526
+msgid "Parent"
+msgstr ""
+
+#: src/Admin/Admin.php:527
+msgid "Featured image"
+msgstr ""
+
+#: src/Admin/Admin.php:557
+msgid "never"
+msgstr ""
+
+#. translators: %s: human time difference, like 5 minutes.
+#: src/Admin/Admin.php:560
+#, php-format
+msgid "%s ago"
+msgstr ""
+
+#. translators: %s: SEO plugin name.
+#: src/Admin/Admin.php:584
+#, php-format
+msgid "%s is active. Orchly cannot write SEO tags through it without risking duplicate tags, so SEO changes are off while it is active."
+msgstr ""
+
+#: src/Admin/Admin.php:587
+msgid "SEO changes are turned off below."
+msgstr ""
+
+#: src/Admin/Admin.php:590
+msgid "Orchly is not allowed to make SEO changes."
+msgstr ""
+
+#: src/Updates/Updater.php:163
+msgid "Orchly did not publish a checksum for this update, so it was not installed."
+msgstr ""
+
+#: src/Updates/Updater.php:164
+msgid "The downloaded Orchly update does not match the checksum Orchly published, so it was not installed."
+msgstr ""

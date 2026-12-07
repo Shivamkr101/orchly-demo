@@ -1,0 +1,97 @@
+DESCRIPTION >
+    GSC "group by" table: clicks, impressions, ctr and position for EVERY topic cluster or content group
+    at once, current and previous period, in one scan of gsc_facts. Replaces one gsc_kpis_facts call per
+    group (G calls) with one.
+
+    field = 'query' (topic clusters) or 'page' (content groups): the column the rules test.
+    group_matches = JSON array, one entry per group: 'any' or 'all'.
+    group_rules = JSON array of [group_index (1-based), op, value]; op 'c' contains (case-insensitive),
+        'e' equals (exact), 'n' does not contain. JSON, not Array params, because a rule value may hold a
+        comma.
+    Semantics match the grp_* predicate of gsc_kpis_facts exactly:
+        any: some contains rule or some equals rule matches (not-contains rules are ignored).
+        all: every contains rule matches, no not-contains rule matches, and, when the group has equals
+             rules, one of them matches.
+    A topic cluster is a group with match 'any' and one contains rule per keyword.
+
+    Country, device and the query/page text filters apply to both periods, like gsc_kpis_facts.
+    Rows are aggregated per distinct key first, so the rules run once per query or page, not per fact.
+    A key that matches several groups counts in each. Groups with no matching rows are absent.
+
+TOKEN "dashboard_read" READ
+
+NODE og_gsc_group_by_key
+SQL >
+    %
+    SELECT
+        {% if defined(field) and field == 'query' %} query {% else %} page {% end %} AS k,
+        sumIf(clicks, date >= {{Date(date_from, required=True)}}) AS c_cur,
+        sumIf(impressions, date >= {{Date(date_from, required=True)}}) AS i_cur,
+        sumIf(sum_position, date >= {{Date(date_from, required=True)}}) AS p_cur,
+        countIf(date >= {{Date(date_from, required=True)}}) AS n_cur,
+        sumIf(clicks, date < {{Date(date_from, required=True)}}) AS c_prev,
+        sumIf(impressions, date < {{Date(date_from, required=True)}}) AS i_prev,
+        sumIf(sum_position, date < {{Date(date_from, required=True)}}) AS p_prev,
+        countIf(date < {{Date(date_from, required=True)}}) AS n_prev
+    FROM gsc_facts
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_url = {{String(site_url, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' AND source_key = {{String(site_url, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' AND source_key = {{String(site_url, required=True)}}))
+      AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(query_eq) %} AND query = {{String(query_eq)}} {% end %}
+      {% if defined(query_not_eq) %} AND query != {{String(query_not_eq)}} {% end %}
+      {% if defined(query_contains) %} AND positionCaseInsensitiveUTF8(query, {{String(query_contains)}}) > 0 {% end %}
+      {% if defined(query_not_contains) %} AND positionCaseInsensitiveUTF8(query, {{String(query_not_contains)}}) = 0 {% end %}
+      {% if defined(page_eq) %} AND page = {{String(page_eq)}} {% end %}
+      {% if defined(page_not_eq) %} AND page != {{String(page_not_eq)}} {% end %}
+      {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+      {% if defined(page_not_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_not_contains)}}) = 0 {% end %}
+    GROUP BY k
+
+NODE og_gsc_group_matched
+SQL >
+    %
+    WITH
+        JSONExtract({{String(group_rules, '[]', required=True)}}, 'Array(Tuple(UInt16, String, String))') AS rules,
+        JSONExtract({{String(group_matches, '[]', required=True)}}, 'Array(String)') AS matches
+    SELECT
+        g,
+        sum(c_cur) AS c_cur, sum(i_cur) AS i_cur, sum(p_cur) AS p_cur, sum(n_cur) AS n_cur,
+        sum(c_prev) AS c_prev, sum(i_prev) AS i_prev, sum(p_prev) AS p_prev, sum(n_prev) AS n_prev
+    FROM
+    (
+        SELECT *, arrayMap(r -> if(r.2 = 'e', k = r.3, positionCaseInsensitiveUTF8(k, r.3) > 0), rules) AS hits
+        FROM og_gsc_group_by_key
+    )
+    ARRAY JOIN arrayFilter(
+        gi -> if(
+            matches[gi] = 'any',
+            arrayExists((r, h) -> r.1 = gi AND r.2 IN ('c', 'e') AND h, rules, hits),
+            arrayAll((r, h) -> r.1 != gi OR r.2 = 'e' OR (r.2 = 'c' AND h) OR (r.2 = 'n' AND NOT h), rules, hits)
+                AND (NOT arrayExists(r -> r.1 = gi AND r.2 = 'e', rules)
+                     OR arrayExists((r, h) -> r.1 = gi AND r.2 = 'e' AND h, rules, hits))
+        ),
+        arrayEnumerate(matches)
+    ) AS g
+    GROUP BY g
+
+NODE og_gsc_group_kpis_out
+SQL >
+    SELECT
+        g,
+        n_cur, n_prev,
+        c_cur AS clicks,
+        i_cur AS impressions,
+        round(if(i_cur > 0, c_cur / i_cur, 0), 4) AS ctr,
+        round(if(i_cur > 0, p_cur / i_cur, 0), 2) AS position,
+        c_prev AS clicks_prev,
+        i_prev AS impressions_prev,
+        round(if(i_prev > 0, c_prev / i_prev, 0), 4) AS ctr_prev,
+        round(if(i_prev > 0, p_prev / i_prev, 0), 2) AS position_prev
+    FROM og_gsc_group_matched
+    ORDER BY g
+
+TYPE endpoint

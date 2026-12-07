@@ -1,0 +1,22 @@
+DESCRIPTION >
+    SEO Research: a domain's monthly organic totals from one or more fetches (live and history).
+    GLOBAL public SEO data: workspace_id is required (every read is tied to a signed-in member) but
+    does not filter, because these rows belong to no workspace. Reads name exact fetch_ids from
+    Postgres seo_coverage, so a part-written fetch is never served.
+
+TOKEN "dashboard_read" READ
+
+NODE seo_domain_metrics_by_fetch_node
+SQL >
+    %
+    SELECT fetch_id, domain, kind, month, keywords, etv, traffic_value, pos_1, pos_2_3, pos_4_10, pos_11_20, pos_21_50, pos_51_100,
+           new_keywords, up_keywords, down_keywords, lost_keywords
+    FROM seo_domain_metrics
+    WHERE {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} != ''
+      AND market = {{String(market, required=True)}}
+      AND domain IN {{Array(domains, 'String', required=True)}}
+      AND fetch_id IN (SELECT arrayJoin(arrayMap(x -> toUUIDOrZero(x), {{Array(fetch_ids, 'String', required=True)}})))
+    ORDER BY domain, month
+    LIMIT 2000
+
+TYPE endpoint

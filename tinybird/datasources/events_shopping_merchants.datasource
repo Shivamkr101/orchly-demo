@@ -1,0 +1,33 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Shopping merchant offer events (one row per purchasing_option = product x merchant x execution).
+    IDENTITY = merchant_id (canonical UUID, the retailer, resolved in Postgres at ingest), the 2nd
+    sort-key column, so every merchant is symmetric and aliases roll up. brand_id is the brand of the
+    product being sold (for Brand-Share-by-Merchant); product_id ties back to the card.
+    position = the product's card slot. currency guards price aggregates.
+    Drives the Merchants tab (Merchant Share, Brand Share by Merchant, Top Products by Merchant).
+
+SCHEMA >
+    `execution_id` UUID `json:$.execution_id`,
+    `workspace_id` UUID `json:$.workspace_id`,
+    `topic_id` UUID `json:$.topic_id`,
+    `prompt_id` UUID `json:$.prompt_id`,
+    `platform` LowCardinality(String) `json:$.platform`,
+    `country` LowCardinality(String) `json:$.country`,
+    `event_time` DateTime `json:$.event_time`,
+    `merchant_id` UUID `json:$.merchant_id`,
+    `merchant_name` String `json:$.merchant_name`,
+    `merchant_domain` String `json:$.merchant_domain`,
+    `brand_id` UUID `json:$.brand_id`,
+    `product_id` UUID `json:$.product_id`,
+    `position` UInt16 `json:$.position`,
+    `price` Float32 `json:$.price`,
+    `price_string` String `json:$.price_string`,
+    `currency` LowCardinality(String) `json:$.currency`,
+    `buy_link` String `json:$.buy_link`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(event_time)"
+ENGINE_SORTING_KEY "workspace_id, merchant_id, platform, topic_id, event_time, execution_id"
+ENGINE_TTL "event_time + toIntervalDay(180)"

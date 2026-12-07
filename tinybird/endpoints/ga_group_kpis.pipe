@@ -1,0 +1,79 @@
+DESCRIPTION >
+    GA4 "group by Content Group" table: sessions, users, views, conversions and revenue for EVERY content
+    group at once, current and previous period, in one scan of ga_traffic_daily. Replaces one
+    ga_kpis_facts call per group with one.
+
+    group_matches = JSON array, one entry per group: 'any' or 'all'.
+    group_rules = JSON array of [group_index (1-based), op, value] tested against the page path; op 'c'
+        contains (case-insensitive), 'e' equals (exact), 'n' does not contain.
+    Semantics match the grp_* predicate of ga_kpis_facts exactly (see gsc_group_kpis).
+
+    Country, device, channel, medium and source filters apply to both periods; page filters do not
+    (the grouping replaces them). users is summed per slice, like ga_kpis_facts. Rows are aggregated per
+    page first, so the rules run once per page. A page in several groups counts in each. Groups with no
+    matching rows are absent.
+
+TOKEN "dashboard_read" READ
+
+NODE og_ga_group_by_page
+SQL >
+    %
+    SELECT
+        page AS k,
+        sumIf(sessions, date >= {{Date(date_from, required=True)}}) AS s_cur,
+        sumIf(active_users, date >= {{Date(date_from, required=True)}}) AS u_cur,
+        sumIf(screen_page_views, date >= {{Date(date_from, required=True)}}) AS v_cur,
+        sumIf(key_events, date >= {{Date(date_from, required=True)}}) AS k_cur,
+        sumIf(total_revenue, date >= {{Date(date_from, required=True)}}) AS r_cur,
+        countIf(date >= {{Date(date_from, required=True)}}) AS n_cur,
+        sumIf(sessions, date < {{Date(date_from, required=True)}}) AS s_prev,
+        sumIf(active_users, date < {{Date(date_from, required=True)}}) AS u_prev,
+        sumIf(screen_page_views, date < {{Date(date_from, required=True)}}) AS v_prev,
+        sumIf(key_events, date < {{Date(date_from, required=True)}}) AS k_prev,
+        sumIf(total_revenue, date < {{Date(date_from, required=True)}}) AS r_prev,
+        countIf(date < {{Date(date_from, required=True)}}) AS n_prev
+    FROM ga_traffic_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND property_id = {{String(property_id, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_traffic_daily' AND source_key = {{String(property_id, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_traffic_daily' AND source_key = {{String(property_id, required=True)}}))
+      AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(channel) %} AND channel IN {{Array(channel, 'String')}} {% end %}
+      {% if defined(medium) %} AND medium IN {{Array(medium, 'String')}} {% end %}
+      {% if defined(source_in) %} AND source IN {{Array(source_in, 'String')}} {% end %}
+      {% if defined(source_eq) %} AND source = {{String(source_eq)}} {% end %}
+      {% if defined(source_contains) %} AND positionCaseInsensitiveUTF8(source, {{String(source_contains)}}) > 0 {% end %}
+    GROUP BY k
+
+NODE og_ga_group_matched
+SQL >
+    %
+    WITH
+        JSONExtract({{String(group_rules, '[]', required=True)}}, 'Array(Tuple(UInt16, String, String))') AS rules,
+        JSONExtract({{String(group_matches, '[]', required=True)}}, 'Array(String)') AS matches
+    SELECT
+        g,
+        sum(s_cur) AS sessions, sum(u_cur) AS users, sum(v_cur) AS views, sum(k_cur) AS conversions, sum(r_cur) AS revenue, sum(n_cur) AS n_cur,
+        sum(s_prev) AS sessions_prev, sum(u_prev) AS users_prev, sum(v_prev) AS views_prev,
+        sum(k_prev) AS conversions_prev, sum(r_prev) AS revenue_prev, sum(n_prev) AS n_prev
+    FROM
+    (
+        SELECT *, arrayMap(r -> if(r.2 = 'e', k = r.3, positionCaseInsensitiveUTF8(k, r.3) > 0), rules) AS hits
+        FROM og_ga_group_by_page
+    )
+    ARRAY JOIN arrayFilter(
+        gi -> if(
+            matches[gi] = 'any',
+            arrayExists((r, h) -> r.1 = gi AND r.2 IN ('c', 'e') AND h, rules, hits),
+            arrayAll((r, h) -> r.1 != gi OR r.2 = 'e' OR (r.2 = 'c' AND h) OR (r.2 = 'n' AND NOT h), rules, hits)
+                AND (NOT arrayExists(r -> r.1 = gi AND r.2 = 'e', rules)
+                     OR arrayExists((r, h) -> r.1 = gi AND r.2 = 'e' AND h, rules, hits))
+        ),
+        arrayEnumerate(matches)
+    ) AS g
+    GROUP BY g
+    ORDER BY g
+
+TYPE endpoint

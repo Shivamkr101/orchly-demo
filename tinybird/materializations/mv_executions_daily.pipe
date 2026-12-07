@@ -1,0 +1,22 @@
+DESCRIPTION >
+    Incrementally aggregates events_executions into rollup_executions_daily on insert.
+
+NODE node_mv_executions_daily
+SQL >
+    SELECT
+        workspace_id,
+        platform,
+        topic_id,
+        country,
+        toDate(event_time) AS day,
+        uniqState(execution_id) AS executions,
+        countState() AS runs,
+        sumState(toUInt8(status = 'completed')) AS completed,
+        sumState(cost_usd) AS total_cost,
+        avgState(execution_duration_ms) AS avg_duration,
+        sumState(total_brand_mentions) AS total_brand_mentions
+    FROM events_executions
+    GROUP BY workspace_id, platform, topic_id, country, day
+
+TYPE materialized
+DATASOURCE rollup_executions_daily

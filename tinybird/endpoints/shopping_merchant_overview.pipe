@@ -1,0 +1,49 @@
+DESCRIPTION >
+    Shopping -> Merchants: Merchant Share and the Share Ranking with the previous window's share
+    inline. Replaces shopping_merchant_share run twice (current and previous window). One read of
+    scoped_shopping_merchant_daily from prev_from to date_to split with -MergeIf; the previous window
+    is [prev_from, date_from). Each window's share is over ALL merchants of that window. Returns the
+    top `limit` merchants of the current window by checkout options.
+
+TOKEN "dashboard_read" READ
+
+NODE agg
+SQL >
+    %
+    SELECT
+        merchant_id,
+        argMaxMerge(s.merchant_name) AS merchant_name,
+        countMergeIf(s.option_rows, day >= {{Date(date_from)}}) AS option_rows,
+        uniqMergeIf(s.executions_with_merchant, day >= {{Date(date_from)}}) AS executions_with_merchant,
+        uniqMergeIf(s.products, day >= {{Date(date_from)}}) AS products,
+        countMergeIf(s.option_rows, day < {{Date(date_from)}}) AS prev_option_rows
+    FROM scoped_shopping_merchant_daily AS s
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(prev_from, required=True)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY merchant_id
+
+NODE shares
+SQL >
+    %
+    SELECT
+        merchant_id,
+        merchant_name,
+        option_rows,
+        executions_with_merchant,
+        products,
+        round(100 * option_rows / nullIf(sum(option_rows) OVER (), 0), 2) AS merchant_share,
+        round(100 * prev_option_rows / nullIf(sum(prev_option_rows) OVER (), 0), 2) AS prev_merchant_share
+    FROM agg
+
+NODE result
+SQL >
+    %
+    SELECT *
+    FROM shares
+    WHERE option_rows > 0
+    ORDER BY option_rows DESC, merchant_id
+    LIMIT {{Int32(limit, 100)}}
+
+TYPE endpoint

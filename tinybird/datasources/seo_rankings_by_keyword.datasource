@@ -1,0 +1,19 @@
+DESCRIPTION >
+    seo_rankings re-sorted by keyword (filled by mv_seo_rankings_by_keyword), for "every domain we
+    have seen rank for this keyword". GLOBAL, public data only.
+
+SCHEMA >
+    `fetch_id` UUID,
+    `fetched_at` DateTime,
+    `market` LowCardinality(String),
+    `keyword` String,
+    `domain` String,
+    `position` UInt16,
+    `url` String,
+    `etv` Float32,
+    `volume` Nullable(UInt32)
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(fetched_at)"
+ENGINE_SORTING_KEY "market, keyword, fetched_at, domain"
+ENGINE_TTL "fetched_at + toIntervalDay(760)"

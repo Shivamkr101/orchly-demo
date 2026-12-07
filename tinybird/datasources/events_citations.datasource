@@ -1,0 +1,32 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Citation / source events (one row per cited URL per execution).
+    source_domain leads the sort key ("top sources" is the primary axis).
+    brand_id is set (resolved at ingest) when the cited source maps to a known brand, else NULL
+    -> enables "which sources drive brand X" and per-brand citation views. is_primary_domain = own brand's site.
+    platform / country / event_time denormalized from the execution at ingest.
+
+SCHEMA >
+    `execution_id` UUID `json:$.execution_id`,
+    `workspace_id` UUID `json:$.workspace_id`,
+    `topic_id` UUID `json:$.topic_id`,
+    `platform` LowCardinality(String) `json:$.platform`,
+    `country` LowCardinality(String) `json:$.country`,
+    `event_time` DateTime `json:$.event_time`,
+    `source_domain` String `json:$.source_domain`,
+    `brand_id` Nullable(UUID) `json:$.brand_id`,
+    `url` String `json:$.url`,
+    `title` String `json:$.title`,
+    `position` UInt16 `json:$.position`,
+    `content_type` LowCardinality(String) `json:$.content_type`,
+    `source_type` LowCardinality(String) `json:$.source_type`,
+    `is_primary_domain` UInt8 `json:$.is_primary_domain`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(event_time)"
+ENGINE_SORTING_KEY "workspace_id, source_domain, platform, topic_id, event_time, execution_id"
+ENGINE_TTL "event_time + toIntervalDay(760)"
+
+INDEXES >
+    idx_execution_id execution_id TYPE bloom_filter(0.01) GRANULARITY 1

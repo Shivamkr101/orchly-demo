@@ -1,0 +1,27 @@
+DESCRIPTION >
+    Competitor suggestions: brands the detector saw recently but that aren't tracked yet.
+    Aggregates raw detected_name/detected_domain over the last N days (excludes the own/primary brand),
+    ranked by occurrence. Replaces the Postgres ai_detected_brands read in
+    /api/ai-visibility/competitors/suggestions. The route still filters out already-tracked competitor
+    domains (that list lives in Postgres).
+
+TOKEN "dashboard_read" READ
+
+NODE discovered_brands_recent_node
+SQL >
+    %
+    SELECT
+        any(detected_name) AS name,
+        lower(detected_domain) AS domain,
+        count() AS mention_count
+    FROM events_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND is_primary_brand = 0
+      AND detected_domain != ''
+      AND event_time >= now() - INTERVAL {{Int32(days, 30)}} DAY
+    GROUP BY domain
+    ORDER BY mention_count DESC
+    LIMIT {{Int32(limit, 500)}}
+
+TYPE endpoint

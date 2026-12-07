@@ -1,0 +1,26 @@
+DESCRIPTION >
+    Bing time-series (day|week|month) of clicks, impressions, ctr, position from bing_totals_daily.
+
+TOKEN "dashboard_read" READ
+
+NODE agg
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(date)
+        {% elif defined(granularity) and granularity == 'week' %} toStartOfWeek(date, 1)
+        {% else %} date {% end %} AS bucket,
+        sum(clicks) AS c, sum(impressions) AS i, sum(sum_position) AS sp, sum(pos_impressions) AS pi
+    FROM bing_totals_daily FINAL
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_url = {{String(site_url, required=True)}}
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+    GROUP BY bucket
+
+NODE out
+SQL >
+    SELECT bucket, c AS clicks, i AS impressions,
+        round(if(i > 0, c / i, 0), 4) AS ctr, round(if(pi > 0, sp / pi, 0), 2) AS position
+    FROM agg ORDER BY bucket
+
+TYPE endpoint

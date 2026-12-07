@@ -1,0 +1,49 @@
+DESCRIPTION >
+    Site Health evidence (src/lib/site-health/evidence): per page, how many AI crawler requests in
+    the window were refused or failed by the site, out of how many, which bots and which statuses.
+    Refused means 401, 403, 406, 429 or 451, failed means 5XX. A 404 is not counted: for a page that
+    does not exist it is the right answer, and scanners probing for .env files under AI bot names
+    were most of them. Feeds R-008. Same AI categories as page_bots (botCategorySql() in
+    src/lib/ai-traffic/patterns.ts); search-engine indexers are left to Search Console, and spoofed
+    bots are dropped because a fake GPTBot being refused is the site working.
+
+TOKEN "dashboard_read" READ
+
+NODE bot_errors_scoped
+SQL >
+    %
+    SELECT
+        bot_name, status_code,
+        ifNull(nullIf(replaceRegexpOne(replaceRegexpAll(lower(path(concat('https://x', page_path))), '/+', '/'), '(.)/$', '\\1'), ''), '/') AS page
+    FROM ai_traffic_events
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND visitor_type != 'human'
+      AND bot_verification != 'spoofed'
+      AND visited_at >= now() - INTERVAL {{Int32(days, 7)}} DAY
+      {% if defined(host) %}
+      AND replaceRegexpOne(lower(domain(page_url)), '^www\\.', '') = {{String(host)}}
+      {% end %}
+      AND (
+        endsWith(bot_name, ' Prefetch')
+        OR bot_name IN ('ChatGPT-User', 'Claude-User', 'Claude-Web', 'Perplexity-User', 'Gemini-Deep-Research', 'Google-NotebookLM', 'DuckAssistBot', 'Amazon-User', 'Meta-ExternalFetcher', 'MistralAI-User',
+                        'OAI-Operator', 'Claude Code', 'GoogleAgent-Mariner', 'Google-Agent', 'AmazonBuyForMe', 'Codex',
+                        'OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'Google-CloudVertexBot', 'Amazon-SearchBot', 'YouBot', 'Meta-WebIndexer', 'GrokBot',
+                        'GPTBot', 'ClaudeBot', 'Anthropic-AI', 'Google-Extended', 'Bytespider', 'CCBot', 'Amazonbot', 'Cohere-AI', 'Meta-ExternalAgent', 'xAI-Bot', 'MistralBot', 'Together-Bot', 'Webzio-Extended', 'AI21Bot')
+      )
+
+NODE bot_errors_out
+SQL >
+    %
+    SELECT
+        page,
+        countIf(status_code IN (401, 403, 406, 429, 451) OR status_code >= 500) AS errors,
+        count() AS total,
+        groupUniqArrayIf(bot_name, status_code IN (401, 403, 406, 429, 451) OR status_code >= 500) AS bots,
+        groupUniqArrayIf(status_code, status_code IN (401, 403, 406, 429, 451) OR status_code >= 500) AS statuses
+    FROM bot_errors_scoped
+    GROUP BY page
+    HAVING errors > 0
+    ORDER BY errors DESC
+    LIMIT {{Int32(limit, 2000)}}
+
+TYPE endpoint

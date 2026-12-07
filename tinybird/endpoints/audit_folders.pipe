@@ -1,0 +1,31 @@
+DESCRIPTION >
+    The folder filter: one row per top-level section of the site.
+
+    A folder is just the first path segment, which is what a person means when they say "the blog
+    pages". It is a FILTER over the Pages table and nothing more: findings are grouped by check, so
+    no number on this endpoint claims anything about how many edits a fix takes.
+
+TOKEN "dashboard_read" READ
+
+NODE out
+SQL >
+    %
+    SELECT
+      -- A folder is the first path segment, but ONLY when there is something beneath it. `/about`
+      -- has path_1 = 'about' and would otherwise become a one-page "folder" of its own, which is a
+      -- page mislabelled as a section. path_2 is empty exactly when the URL sits at the root, so a
+      -- root-level page belongs to the root alongside the homepage.
+      if(path_2 != '', path_1, '') AS folder,
+      count() AS urls,
+      countIf(length(failed_checks) > 0) AS failing_urls,
+      countIf(indexable = 0) AS noindex_urls,
+      countIf(status_code >= 400) AS error_urls
+    FROM audit_url_snapshots
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_id = {{String(site_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND crawl_id = {{UInt64(crawl_id, 0, required=True)}}
+    GROUP BY folder
+    ORDER BY urls DESC
+    LIMIT {{Int32(limit, 100)}}
+
+TYPE endpoint

@@ -1,0 +1,104 @@
+DESCRIPTION >
+    Everything the AI Traffic Analytics tab shows, in one call: the KPI totals (current and previous
+    period), the daily series, the per-platform daily series, and the platform, country, bot-type and
+    status-code cuts, each with its previous-period figures. One call and one scan, so the tab never
+    waits on several pipes in turn.
+
+    Reads only the ai_traffic_daily rollup, one workspace, prev_date_from .. date_to, in one scan.
+    Every output row is tagged by `kind` and carries the same columns (day, dim, bot, human, total,
+    p_bot, p_human, p_total, bot_pages, spoofed_visits, bot_type, bot_name):
+
+      kpis             one row: bot / human / total and p_* for the previous period; spoofed = bots
+                       whose claimed name failed the ingest check, left out of every other figure
+      series           per date (current period), platform filter applied
+      platform_series  per (date, platform) (current period), never platform-filtered: the chart's
+                       platform cards switch between these
+      platform         per platform, never platform-filtered (the list of platforms to choose from)
+      country          per raw country value (the caller merges spellings), platform filter applied
+      bot_type         per category, platform filter applied
+      status_code      per status code, bots only, platform filter applied; bot_pages = distinct
+                       pages behind the code
+
+    Humans are never spoofed, so `human` needs no spoofed filter. A dimension row exists only when
+    the current period has rows for it; a value seen only in the previous period is dropped.
+    Dimension cardinality is bounded (platforms, countries, categories,
+    status codes), so there is no LIMIT.
+
+    The bot-type cut is the category from botCategorySql() in src/lib/ai-traffic/patterns.ts, pasted
+    verbatim; a test fails if they drift.
+
+TOKEN "dashboard_read" READ
+
+NODE ai_traffic_overview_window
+DESCRIPTION >
+    The whole window for one workspace, each row flagged current / previous / in the platform filter,
+    and projected to its category.
+SQL >
+    %
+    SELECT
+        date,
+        visitor_type,
+        toString(bot_platform) AS platform,
+        bot_name,
+        toString(country) AS country_raw,
+        status_code,
+        bot_verification = 'spoofed' AS spoofed,
+        date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}} AS cur,
+        date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}} AS prev,
+        {% if defined(platform) %} bot_platform = {{String(platform)}} {% else %} 1 {% end %} AS in_platform,
+        multiIf(
+            visitor_type = 'human', 'Human Visit',
+            endsWith(bot_name, ' Prefetch') OR bot_name IN ('ChatGPT-User', 'Claude-User', 'Claude-Web', 'Perplexity-User', 'Gemini-Deep-Research', 'Google-NotebookLM', 'DuckAssistBot', 'Amazon-User', 'Meta-ExternalFetcher', 'MistralAI-User'), 'AI Citation',
+            bot_name IN ('OAI-Operator', 'Claude Code', 'GoogleAgent-Mariner', 'Google-Agent', 'AmazonBuyForMe', 'Codex'), 'AI Agent',
+            bot_name IN ('OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'Google-CloudVertexBot', 'Amazon-SearchBot', 'YouBot', 'Meta-WebIndexer', 'GrokBot'), 'AI Indexing',
+            bot_name IN ('GPTBot', 'ClaudeBot', 'Anthropic-AI', 'Google-Extended', 'Bytespider', 'CCBot', 'Amazonbot', 'Cohere-AI', 'Meta-ExternalAgent', 'xAI-Bot', 'MistralBot', 'Together-Bot', 'Webzio-Extended', 'AI21Bot'), 'AI Training',
+            bot_name IN ('GoogleOther', 'Storebot-Google', 'Googlebot-Image', 'Googlebot-Video', 'Googlebot-News', 'Googlebot', 'Bingbot', 'DuckDuckBot', 'YandexBot', 'Applebot', 'Baiduspider', 'PetalBot', 'Yahoo Slurp'), 'Search Indexing',
+            'Other') AS category,
+        visits,
+        pages
+    FROM ai_traffic_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(date_to, required=True)}}
+
+NODE ai_traffic_overview_out
+DESCRIPTION >
+    One scan: every window row is fanned out once per kind it can count towards (arrayJoin), with
+    that kind's filter applied per row, then a single GROUP BY (kind, date, dim). The aggregates are
+    the same expressions for every kind because the per-kind filters already ran; measured 6x fewer
+    rows read than one UNION ALL branch per kind (15k vs 94k on the busiest workspace at 90 days).
+SQL >
+    SELECT
+        kind,
+        if(kind IN ('series', 'platform_series'), date, toDate('1970-01-01')) AS day,
+        multiIf(
+            kind IN ('platform_series', 'platform'), platform,
+            kind = 'country', country_raw,
+            kind = 'bot_type', category,
+            kind = 'status_code', toString(status_code),
+            '') AS dim,
+        sumIf(visits, cur AND visitor_type = 'bot' AND NOT spoofed) AS bot,
+        sumIf(visits, cur AND visitor_type = 'human') AS human,
+        sumIf(visits, cur AND NOT spoofed) AS total,
+        sumIf(visits, prev AND visitor_type = 'bot' AND NOT spoofed) AS p_bot,
+        sumIf(visits, prev AND visitor_type = 'human') AS p_human,
+        sumIf(visits, prev AND NOT spoofed) AS p_total,
+        uniqMergeIf(pages, cur AND kind = 'status_code') AS bot_pages,
+        sumIf(visits, cur AND spoofed) AS spoofed_visits,
+        anyIf(category, cur AND kind = 'platform') AS bot_type,
+        anyIf(bot_name, cur AND kind = 'platform') AS bot_name
+    FROM
+    (
+        SELECT *, arrayJoin(['kpis', 'series', 'platform_series', 'platform', 'country', 'bot_type', 'status_code']) AS kind
+        FROM ai_traffic_overview_window
+    )
+    WHERE multiIf(
+        kind = 'kpis', in_platform,
+        kind = 'series', cur AND in_platform AND NOT spoofed,
+        kind = 'platform_series', cur AND NOT spoofed AND platform != '',
+        kind = 'platform', NOT spoofed,
+        kind IN ('country', 'bot_type'), in_platform AND NOT spoofed,
+        in_platform AND NOT spoofed AND visitor_type = 'bot')
+    GROUP BY kind, day, dim
+    HAVING kind = 'kpis' OR countIf(cur) > 0
+
+TYPE endpoint

@@ -1,0 +1,31 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Perception statements: one row per statement about one brand in one perception answer.
+    kind = attribute (a quality AI links to the brand) | objection (a reason AI gives not to pick it) |
+    claim (a checkable factual statement). term_key is the normalised term, joined to its editable
+    group through perception_term_map; claims carry claim_text and claim_key instead. tone is -1/0/1.
+    ordinal is the order the statement appeared in within its kind for that brand in that answer
+    (1 = first), which the prominence scores decay by. quote is the verbatim span from the answer.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `answer_id` UUID `json:$.answer_id`,
+    `statement_id` UUID `json:$.statement_id`,
+    `prompt_id` UUID `json:$.prompt_id`,
+    `prompt_type` LowCardinality(String) `json:$.prompt_type`,
+    `platform` LowCardinality(String) `json:$.platform`,
+    `event_time` DateTime `json:$.event_time`,
+    `brand_id` String `json:$.brand_id`,
+    `kind` LowCardinality(String) `json:$.kind`,
+    `term_key` String `json:$.term_key`,
+    `term_text` String `json:$.term_text`,
+    `claim_key` String `json:$.claim_key`,
+    `claim_text` String `json:$.claim_text`,
+    `quote` String `json:$.quote`,
+    `tone` Int8 `json:$.tone`,
+    `ordinal` UInt8 `json:$.ordinal`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(event_time)"
+ENGINE_SORTING_KEY "workspace_id, kind, brand_id, event_time, answer_id"

@@ -1,0 +1,66 @@
+DESCRIPTION >
+    Per-bucket visibility, win rate and average position for one or more CANONICAL products
+    (product_id[]), e.g. a product and its top competitors. Seen ids are mapped through
+    dim_shopping_products first. total_executions per bucket is the visibility denominator.
+
+TOKEN "dashboard_read" READ
+
+NODE dim
+SQL >
+    %
+    SELECT product_id, canonical_id
+    FROM dim_shopping_products FINAL
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND is_deleted = 0
+
+NODE series
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(r.day)
+        {% elif defined(granularity) and granularity == 'week' %} toStartOfWeek(r.day, 1)
+        {% else %} r.day {% end %} AS bucket,
+        if(d.canonical_id != toUUID('00000000-0000-0000-0000-000000000000'), d.canonical_id, r.product_id) AS pid,
+        uniqMerge(r.appearances) AS appearances,
+        sum(r.wins) AS wins,
+        sum(r.position_sum) AS pos_sum,
+        sum(r.position_n) AS pos_n
+    FROM scoped_product_daily AS r
+    LEFT JOIN dim AS d ON r.product_id = d.product_id
+    WHERE r.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND r.day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND r.platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND r.topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY bucket, pid
+    HAVING toString(pid) IN {{Array(product_id, 'String', required=True)}}
+
+NODE totals
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(day)
+        {% elif defined(granularity) and granularity == 'week' %} toStartOfWeek(day, 1)
+        {% else %} day {% end %} AS bucket,
+        uniqMerge(executions) AS total_executions
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY bucket
+
+NODE joined
+SQL >
+    SELECT
+        t.bucket AS bucket,
+        s.pid AS product_id,
+        s.appearances AS appearances,
+        t.total_executions AS total_executions,
+        round(if(t.total_executions > 0, 100 * s.appearances / t.total_executions, 0), 2) AS visibility,
+        round(if(s.appearances > 0, 100 * least(s.wins, s.appearances) / s.appearances, 0), 1) AS win_rate,
+        round(if(s.pos_n > 0, s.pos_sum / s.pos_n, 0), 2) AS avg_position
+    FROM series AS s
+    INNER JOIN totals AS t ON t.bucket = s.bucket
+    ORDER BY bucket, product_id
+
+TYPE endpoint

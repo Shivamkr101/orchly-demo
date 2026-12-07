@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<ruleset name="Orchly WordPress plugin">
+	<description>WordPress Coding Standards and PHP compatibility for the Orchly plugin.</description>
+
+	<file>../wordpress-plugin</file>
+
+	<arg name="extensions" value="php"/>
+	<arg name="colors"/>
+	<arg value="sp"/>
+
+	<!-- The oldest PHP and WordPress the plugin header promises. -->
+	<config name="testVersion" value="7.4-"/>
+	<config name="minimum_wp_version" value="5.9"/>
+
+	<rule ref="WordPress-Extra"/>
+	<rule ref="PHPCompatibilityWP"/>
+
+	<!-- Classes under src/ are PSR-4 autoloaded (Orchly\Foo\Bar in src/Foo/Bar.php), not class-*.php files. -->
+	<rule ref="WordPress.Files.FileName">
+		<exclude-pattern>*/wordpress-plugin/src/*</exclude-pattern>
+	</rule>
+
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="orchly"/>
+			</property>
+		</properties>
+	</rule>
+
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="orchly"/>
+				<element value="Orchly"/>
+			</property>
+		</properties>
+	</rule>
+</ruleset>

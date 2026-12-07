@@ -1,0 +1,44 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Shopping product card events (one row per product in a ChatGPT shopping carousel per execution).
+    IDENTITY = brand_id (canonical UUID, the product's BRAND, resolved in Postgres at ingest), the
+    2nd sort-key column, so any brand (own / competitor / discovered) is equally fast and aliases roll up.
+    Genuinely brand-less cards carry brand_id = zero-UUID '00000000-...' ("Unbranded / Other") — counted
+    everywhere but never ranked (see docs/features/shopping-visibility.md).
+    position = 1-based card slot (0 = unknown); position_bucket = first|second|third|4plus.
+    price_min/price_max span purchasing_options; currency guards price aggregates (never mix USD+GBP).
+    is_primary_brand = own-brand flag at ingest. Universal: same shape for any model that returns shopping.
+
+SCHEMA >
+    `execution_id` UUID `json:$.execution_id`,
+    `workspace_id` UUID `json:$.workspace_id`,
+    `topic_id` UUID `json:$.topic_id`,
+    `prompt_id` UUID `json:$.prompt_id`,
+    `platform` LowCardinality(String) `json:$.platform`,
+    `country` LowCardinality(String) `json:$.country`,
+    `event_time` DateTime `json:$.event_time`,
+    `brand_id` UUID `json:$.brand_id`,
+    `brand_name` String `json:$.brand_name`,
+    `detected_title` String `json:$.detected_title`,
+    `product_id` UUID `json:$.product_id`,
+    `product_title` String `json:$.product_title`,
+    `position` UInt16 `json:$.position`,
+    `position_bucket` LowCardinality(String) `json:$.position_bucket`,
+    `price` Float32 `json:$.price`,
+    `price_min` Float32 `json:$.price_min`,
+    `price_max` Float32 `json:$.price_max`,
+    `price_string` String `json:$.price_string`,
+    `currency` LowCardinality(String) `json:$.currency`,
+    `rating` Float32 `json:$.rating`,
+    `reviews` UInt32 `json:$.reviews`,
+    `merchant_count` UInt16 `json:$.merchant_count`,
+    `image_url` String `json:$.image_url`,
+    `link` String `json:$.link`,
+    `tag` String `json:$.tag`,
+    `is_primary_brand` UInt8 `json:$.is_primary_brand`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(event_time)"
+ENGINE_SORTING_KEY "workspace_id, brand_id, platform, topic_id, event_time, execution_id"
+ENGINE_TTL "event_time + toIntervalDay(180)"

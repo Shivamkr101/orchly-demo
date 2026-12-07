@@ -1,0 +1,23 @@
+DESCRIPTION >
+    Per-(day, platform) bot/human visits — powers the per-platform chart trend (platformTrendData) when a
+    platform card is selected on the AI-traffic dashboard. Reads the ai_traffic_daily rollup.
+
+TOKEN "dashboard_read" READ
+
+NODE out
+SQL >
+    %
+    SELECT
+        date,
+        bot_platform AS platform,
+        sumIf(visits, visitor_type = 'bot') AS bot_visits,
+        sumIf(visits, visitor_type = 'human') AS human_visits
+    FROM ai_traffic_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND bot_verification != 'spoofed'
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      AND bot_platform != ''
+    GROUP BY date, platform
+    ORDER BY date
+
+TYPE endpoint

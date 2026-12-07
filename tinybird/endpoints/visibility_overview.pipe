@@ -1,0 +1,341 @@
+DESCRIPTION >
+    The AI-visibility Overview in one request. Replaces the twelve pipes the analytics route used to
+    fan out (executions_timeseries, overview_timeseries, sov_timeseries, citations_timeseries,
+    brand_leaderboard, platform_breakdown, executions_by_platform, topic_breakdown,
+    executions_by_topic, sentiment_summary, top_sources, brand_visibility). Every section keeps the
+    exact expressions of the pipe it replaces, so the assembled payload is unchanged.
+
+    One row per item, tagged by `section`; columns a section does not use are 0 / NULL:
+      exec_day       k=day        completed                         (daily series)
+      exec_platform  k=platform   completed, completed_prev         (topic filter only)
+      exec_topic     k=topic_id   completed, completed_prev         (platform filter only)
+      exec_total                  completed                         (window total, both filters)
+      brand_day      k=day        mentions, ewb, avg_rank, avg_sentiment   (selected brand)
+      sov_day        k=day        mentions, all_mentions, sov       (selected brand vs all brands)
+      brand          k=brand_id   leaderboard row with _prev twins and share of voice; only the
+                                  tracked `brands`, but share of voice is over every brand
+      platform       k=platform   selected brand, topic filter only, _prev twins
+      topic          k=topic_id   selected brand, platform filter only, _prev twins
+      kpi                         ewb (mentioned) and recip_rank for brand_visibility
+      sentiment                   answers, positive, neutral, negative, avg_sentiment (raw events)
+      cit_day        k=day        citations (all brands)
+      source         k=domain     top 50 cited domains: citations, cited_executions, avg_position,
+                                  primary_citations
+
+    Previous window: pass prev_date_from / prev_date_to. The `_prev` twins come from the same scan
+    (sumMergeIf / uniqMergeIf), and the daily series widen back to prev_date_from so one read serves
+    both windows. Unset, the previous range is a single 1970 day that matches nothing.
+
+TOKEN "dashboard_read" READ
+
+NODE vo_exec_sections
+SQL >
+    %
+    SELECT 'exec_day' AS section, toString(day) AS k, toFloat64(sumMerge(completed)) AS completed_cur, toFloat64(0) AS completed_prv
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prev_date_from) %} AND day BETWEEN {{Date(prev_date_from)}} AND {{Date(date_to)}} {% else %} AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY day
+    UNION ALL
+    SELECT 'exec_platform' AS section, toString(platform) AS k,
+        toFloat64(sumMergeIf(completed, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}})) AS completed_cur,
+        toFloat64(sumMergeIf(completed, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}})) AS completed_prv
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY platform
+    UNION ALL
+    SELECT 'exec_topic' AS section, toString(topic_id) AS k,
+        toFloat64(sumMergeIf(completed, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}})) AS completed_cur,
+        toFloat64(sumMergeIf(completed, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}})) AS completed_prv
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY topic_id
+    UNION ALL
+    SELECT 'exec_total' AS section, '' AS k, toFloat64(sumMerge(completed)) AS completed_cur, toFloat64(0) AS completed_prv
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+
+NODE vo_brand_series
+SQL >
+    %
+    SELECT
+        'brand_day' AS section, toString(day) AS k,
+        toFloat64(sumMerge(total_mentions)) AS mentions,
+        toFloat64(uniqMerge(executions_with_brand)) AS ewb,
+        round(avgIfMerge(avg_rank), 2) AS avg_rank,
+        round(avgMerge(avg_sentiment), 1) AS avg_sentiment
+    FROM scoped_mentions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prev_date_from) %} AND day BETWEEN {{Date(prev_date_from)}} AND {{Date(date_to)}} {% else %} AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY day
+
+NODE vo_sov_series
+SQL >
+    %
+    SELECT
+        'sov_day' AS section, toString(b.bucket) AS k,
+        toFloat64(b.brand_mentions) AS mentions,
+        toFloat64(t.total_mentions) AS all_mentions,
+        round(100 * b.brand_mentions / nullIf(t.total_mentions, 0), 2) AS sov
+    FROM (
+        SELECT day AS bucket, sumMerge(total_mentions) AS brand_mentions
+        FROM scoped_mentions_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(prev_date_from) %} AND day BETWEEN {{Date(prev_date_from)}} AND {{Date(date_to)}} {% else %} AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}} {% end %}
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+          {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        GROUP BY bucket
+    ) b
+    LEFT JOIN (
+        SELECT day AS bucket, sumMerge(total_mentions) AS total_mentions
+        FROM scoped_mentions_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(prev_date_from) %} AND day BETWEEN {{Date(prev_date_from)}} AND {{Date(date_to)}} {% else %} AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}} {% end %}
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+          {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        GROUP BY bucket
+    ) t USING (bucket)
+
+NODE vo_leaderboard_agg
+SQL >
+    %
+    SELECT
+        brand_id,
+        argMaxMerge(m.brand_name) AS brand_name,
+        sumMergeIf(m.total_mentions, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS mentions,
+        sumMergeIf(m.total_mentions, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS mentions_prev,
+        uniqMergeIf(m.executions_with_brand, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS ewb,
+        uniqMergeIf(m.executions_with_brand, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS ewb_prev,
+        round(avgIfMergeIf(m.avg_rank, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}), 2) AS avg_rank,
+        round(avgIfMergeIf(m.avg_rank, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}), 2) AS avg_rank_prev,
+        round(avgMergeIf(m.avg_sentiment, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}), 1) AS avg_sentiment,
+        round(avgMergeIf(m.avg_sentiment, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}), 1) AS avg_sentiment_prev,
+        sumMerge(m.primary_mentions) > 0 AS is_own
+    FROM scoped_mentions_daily AS m
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY brand_id
+
+NODE vo_leaderboard_rows
+SQL >
+    %
+    SELECT * FROM (
+        SELECT
+            'brand' AS section, toString(brand_id) AS k, brand_name AS name,
+            toFloat64(mentions) AS mentions, toFloat64(mentions_prev) AS mentions_prev,
+            toFloat64(ewb) AS ewb, toFloat64(ewb_prev) AS ewb_prev,
+            avg_rank, avg_rank_prev, avg_sentiment, avg_sentiment_prev,
+            toUInt8(is_own) AS is_own,
+            round(100 * mentions / nullIf(sum(mentions) OVER (), 0), 2) AS sov,
+            round(100 * mentions_prev / nullIf(sum(mentions_prev) OVER (), 0), 2) AS sov_prev
+        FROM vo_leaderboard_agg
+    )
+    {% if defined(brands) %} WHERE k IN {{Array(brands, 'String')}} {% end %}
+
+NODE vo_breakdown_sections
+SQL >
+    %
+    SELECT
+        'platform' AS section, toString(platform) AS k,
+        toFloat64(uniqMergeIf(m.executions_with_brand, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}})) AS ewb,
+        toFloat64(uniqMergeIf(m.executions_with_brand, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}})) AS ewb_prev,
+        round(avgIfMergeIf(m.avg_rank, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}), 2) AS avg_rank,
+        round(avgIfMergeIf(m.avg_rank, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}), 2) AS avg_rank_prev,
+        round(avgMergeIf(m.avg_sentiment, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}), 1) AS avg_sentiment,
+        round(avgMergeIf(m.avg_sentiment, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}), 1) AS avg_sentiment_prev
+    FROM scoped_mentions_daily AS m
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY platform
+    UNION ALL
+    SELECT
+        'topic' AS section, toString(topic_id) AS k,
+        toFloat64(uniqMergeIf(m.executions_with_brand, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}})) AS ewb,
+        toFloat64(uniqMergeIf(m.executions_with_brand, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}})) AS ewb_prev,
+        round(avgIfMergeIf(m.avg_rank, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}), 2) AS avg_rank,
+        round(avgIfMergeIf(m.avg_rank, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}), 2) AS avg_rank_prev,
+        round(avgMergeIf(m.avg_sentiment, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}), 1) AS avg_sentiment,
+        round(avgMergeIf(m.avg_sentiment, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}), 1) AS avg_sentiment_prev
+    FROM scoped_mentions_daily AS m
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY topic_id
+
+NODE vo_kpi_section
+SQL >
+    %
+    SELECT
+        'kpi' AS section, '' AS k,
+        toFloat64(uniqMerge(executions_with_brand)) AS ewb,
+        toFloat64(sumIfMerge(recip_rank)) AS recip_rank
+    FROM scoped_mentions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+
+NODE vo_sentiment_section
+SQL >
+    %
+    SELECT
+        'sentiment' AS section, '' AS k,
+        toFloat64(uniq(execution_id)) AS answers,
+        toFloat64(countIf(sentiment_label = 'positive')) AS positive,
+        toFloat64(countIf(sentiment_label NOT IN ('positive', 'negative'))) AS neutral,
+        toFloat64(countIf(sentiment_label = 'negative')) AS negative,
+        round(avg(toFloat32(multiIf(sentiment_label = 'positive', 100, sentiment_label = 'negative', 0, 50))), 1) AS avg_sentiment
+    FROM events_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+
+NODE vo_citation_sections
+SQL >
+    %
+    SELECT 'cit_day' AS section, toString(day) AS k, toFloat64(countMerge(citation_rows)) AS citations,
+        toFloat64(0) AS cited_executions, CAST(NULL AS Nullable(Float64)) AS avg_position, toFloat64(0) AS primary_citations
+    FROM scoped_citations_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prev_date_from) %} AND day BETWEEN {{Date(prev_date_from)}} AND {{Date(date_to)}} {% else %} AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY day
+    UNION ALL
+    SELECT * FROM (
+        SELECT 'source' AS section, source_domain AS k,
+            toFloat64(countMerge(citation_rows)) AS citations,
+            toFloat64(uniqMerge(executions_with_citation)) AS cited_executions,
+            toNullable(toFloat64(round(avgMerge(avg_position), 2))) AS avg_position,
+            toFloat64(sumMerge(primary_citations)) AS primary_citations
+        FROM scoped_citations_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+          {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        GROUP BY source_domain
+        ORDER BY citations DESC, k
+        LIMIT {{Int32(source_limit, 50)}}
+    )
+
+NODE visibility_overview_node
+SQL >
+    SELECT section, k, '' AS name,
+        completed_cur AS completed, completed_prv AS completed_prev,
+        toFloat64(0) AS mentions, toFloat64(0) AS mentions_prev, toFloat64(0) AS all_mentions,
+        toFloat64(0) AS ewb, toFloat64(0) AS ewb_prev,
+        CAST(NULL AS Nullable(Float64)) AS avg_rank, CAST(NULL AS Nullable(Float64)) AS avg_rank_prev,
+        CAST(NULL AS Nullable(Float64)) AS avg_sentiment, CAST(NULL AS Nullable(Float64)) AS avg_sentiment_prev,
+        CAST(NULL AS Nullable(Float64)) AS sov, CAST(NULL AS Nullable(Float64)) AS sov_prev,
+        toFloat64(0) AS recip_rank, toUInt8(0) AS is_own,
+        toFloat64(0) AS answers, toFloat64(0) AS positive, toFloat64(0) AS neutral, toFloat64(0) AS negative,
+        toFloat64(0) AS citations, toFloat64(0) AS cited_executions, CAST(NULL AS Nullable(Float64)) AS avg_position, toFloat64(0) AS primary_citations
+    FROM vo_exec_sections
+    UNION ALL
+    SELECT section, k, '',
+        0, 0,
+        mentions, 0, 0,
+        ewb, 0,
+        toNullable(toFloat64(avg_rank)), NULL,
+        toNullable(toFloat64(avg_sentiment)), NULL,
+        NULL, NULL,
+        0, 0,
+        0, 0, 0, 0,
+        0, 0, NULL, 0
+    FROM vo_brand_series
+    UNION ALL
+    SELECT section, k, '',
+        0, 0,
+        mentions, 0, all_mentions,
+        0, 0,
+        NULL, NULL,
+        NULL, NULL,
+        toNullable(toFloat64(sov)), NULL,
+        0, 0,
+        0, 0, 0, 0,
+        0, 0, NULL, 0
+    FROM vo_sov_series
+    UNION ALL
+    SELECT section, k, name,
+        0, 0,
+        mentions, mentions_prev, 0,
+        ewb, ewb_prev,
+        toNullable(toFloat64(avg_rank)), toNullable(toFloat64(avg_rank_prev)),
+        toNullable(toFloat64(avg_sentiment)), toNullable(toFloat64(avg_sentiment_prev)),
+        toNullable(toFloat64(sov)), toNullable(toFloat64(sov_prev)),
+        0, is_own,
+        0, 0, 0, 0,
+        0, 0, NULL, 0
+    FROM vo_leaderboard_rows
+    UNION ALL
+    SELECT section, k, '',
+        0, 0,
+        0, 0, 0,
+        ewb, ewb_prev,
+        toNullable(toFloat64(avg_rank)), toNullable(toFloat64(avg_rank_prev)),
+        toNullable(toFloat64(avg_sentiment)), toNullable(toFloat64(avg_sentiment_prev)),
+        NULL, NULL,
+        0, 0,
+        0, 0, 0, 0,
+        0, 0, NULL, 0
+    FROM vo_breakdown_sections
+    UNION ALL
+    SELECT section, k, '',
+        0, 0,
+        0, 0, 0,
+        ewb, 0,
+        NULL, NULL,
+        NULL, NULL,
+        NULL, NULL,
+        recip_rank, 0,
+        0, 0, 0, 0,
+        0, 0, NULL, 0
+    FROM vo_kpi_section
+    UNION ALL
+    SELECT section, k, '',
+        0, 0,
+        0, 0, 0,
+        0, 0,
+        NULL, NULL,
+        toNullable(toFloat64(avg_sentiment)), NULL,
+        NULL, NULL,
+        0, 0,
+        answers, positive, neutral, negative,
+        0, 0, NULL, 0
+    FROM vo_sentiment_section
+    UNION ALL
+    SELECT section, k, '',
+        0, 0,
+        0, 0, 0,
+        0, 0,
+        NULL, NULL,
+        NULL, NULL,
+        NULL, NULL,
+        0, 0,
+        0, 0, 0, 0,
+        citations, cited_executions, avg_position, primary_citations
+    FROM vo_citation_sections
+
+TYPE endpoint

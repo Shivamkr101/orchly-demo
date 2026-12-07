@@ -1,0 +1,195 @@
+DESCRIPTION >
+    The Products table (and the product page KPI strip, via product_id[]). One scan of
+    rollup_product_daily from prev_from to date_to, split into current and previous period with -If,
+    after mapping each seen product to its canonical product through dim_shopping_products.
+    scope: all (every product the AI named) | catalog (every catalog product, named or not) |
+    competitors (named, not in the catalog, not own_brand_id).
+    visibility = answers naming the product / all answers in scope (rollup_executions_daily).
+    win_rate = answers where it is the top recommendation / answers naming it.
+    Server-side search, category (hasAny over the catalog product's category_ids), sort, paging;
+    total_rows = rows before paging; set_* summarise the whole filtered list (for the toolbar). mentioned_price = mean quoted price in one currency only
+    (`currency`, else the workspace's most quoted one), returned as price_currency.
+    prev_from defaults to the window of the same length immediately before date_from (what the
+    Products page sends via previousFrom()), so a call without it never reads all history.
+
+TOKEN "dashboard_read" READ
+
+NODE dim
+SQL >
+    %
+    SELECT product_id, canonical_id, is_catalog, title, brand_id, category_ids, catalog_price, catalog_price_max, currency
+    FROM dim_shopping_products FINAL
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND is_deleted = 0
+
+NODE totals
+SQL >
+    %
+    SELECT
+        uniqMergeIf(executions, day >= {{Date(date_from)}}) AS total_cur,
+        uniqMergeIf(executions, day < {{Date(date_from)}}) AS total_prev
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {% if defined(prev_from) %}{{Date(prev_from)}}{% else %}toDate({{Date(date_from)}}) - (toDate({{Date(date_to)}}) - toDate({{Date(date_from)}}) + 1){% end %} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+
+NODE cur
+SQL >
+    %
+    SELECT
+    {% if defined(currency) %}
+        toString({{String(currency)}}) AS currency
+    {% else %}
+        (
+            -- argMax over no rows is '', so a workspace with no quoted price yet still answers.
+            SELECT argMax(c, n)
+            FROM (
+                SELECT toString(currency) AS c, sum(price_n) AS n
+                FROM scoped_product_daily
+                WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+                  AND day BETWEEN {% if defined(prev_from) %}{{Date(prev_from)}}{% else %}toDate({{Date(date_from)}}) - (toDate({{Date(date_to)}}) - toDate({{Date(date_from)}}) + 1){% end %} AND {{Date(date_to)}}
+                  AND currency != ''
+                GROUP BY c
+            )
+        ) AS currency
+    {% end %}
+
+NODE metrics
+SQL >
+    %
+    WITH (SELECT currency FROM cur) AS cur_currency
+    SELECT
+        if(d.canonical_id != toUUID('00000000-0000-0000-0000-000000000000'), d.canonical_id, r.product_id) AS pid,
+        argMaxMerge(r.product_name) AS seen_name,
+        argMaxMerge(r.brand_id) AS seen_brand_id,
+        argMaxMerge(r.brand_name) AS seen_brand_name,
+        argMaxIfMerge(r.image_url) AS seen_image,
+        uniqMergeIf(r.appearances, r.day >= {{Date(date_from)}}) AS appearances,
+        uniqMergeIf(r.appearances, r.day < {{Date(date_from)}}) AS prev_appearances,
+        sumIf(r.wins, r.day >= {{Date(date_from)}}) AS wins,
+        sumIf(r.wins, r.day < {{Date(date_from)}}) AS prev_wins,
+        sumIf(r.position_sum, r.day >= {{Date(date_from)}}) AS pos_sum,
+        sumIf(r.position_n, r.day >= {{Date(date_from)}}) AS pos_n,
+        sumIf(r.position_sum, r.day < {{Date(date_from)}}) AS prev_pos_sum,
+        sumIf(r.position_n, r.day < {{Date(date_from)}}) AS prev_pos_n,
+        sumIf(r.rating_sum, r.day >= {{Date(date_from)}}) AS rating_sum,
+        sumIf(r.rating_n, r.day >= {{Date(date_from)}}) AS rating_n,
+        sumIf(r.rating_sum, r.day < {{Date(date_from)}}) AS prev_rating_sum,
+        sumIf(r.rating_n, r.day < {{Date(date_from)}}) AS prev_rating_n,
+        sumIf(r.price_sum, r.day >= {{Date(date_from)}} AND r.currency = cur_currency) AS price_sum,
+        sumIf(r.price_n, r.day >= {{Date(date_from)}} AND r.currency = cur_currency) AS price_n,
+        sumIf(r.price_sum, r.day < {{Date(date_from)}} AND r.currency = cur_currency) AS prev_price_sum,
+        sumIf(r.price_n, r.day < {{Date(date_from)}} AND r.currency = cur_currency) AS prev_price_n,
+        sumIf(r.carousel_rows, r.day >= {{Date(date_from)}}) AS carousel_rows,
+        sumIf(r.answer_rows, r.day >= {{Date(date_from)}}) AS answer_rows
+    FROM scoped_product_daily AS r
+    LEFT JOIN dim AS d ON r.product_id = d.product_id
+    WHERE r.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND r.day BETWEEN {% if defined(prev_from) %}{{Date(prev_from)}}{% else %}toDate({{Date(date_from)}}) - (toDate({{Date(date_to)}}) - toDate({{Date(date_from)}}) + 1){% end %} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND r.platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND r.topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY pid
+
+NODE catalog
+SQL >
+    SELECT canonical_id, title, brand_id, category_ids, catalog_price, catalog_price_max, currency
+    FROM dim
+    WHERE is_catalog = 1 AND product_id = canonical_id
+
+NODE combined
+SQL >
+    %
+    {% if defined(scope) and scope == 'catalog' %}
+    SELECT
+        c.canonical_id AS product_id,
+        toUInt8(1) AS is_catalog,
+        c.title AS name,
+        c.brand_id AS brand_id,
+        m.seen_brand_name AS brand_name,
+        m.seen_image AS image_url,
+        c.category_ids AS category_ids,
+        c.catalog_price AS catalog_price,
+        c.catalog_price_max AS catalog_price_max,
+        m.*
+    FROM catalog AS c
+    LEFT JOIN metrics AS m ON m.pid = c.canonical_id
+    {% else %}
+    SELECT
+        m.pid AS product_id,
+        toUInt8(c.canonical_id != toUUID('00000000-0000-0000-0000-000000000000')) AS is_catalog,
+        if(c.title != '', c.title, m.seen_name) AS name,
+        if(c.brand_id != toUUID('00000000-0000-0000-0000-000000000000'), c.brand_id, m.seen_brand_id) AS brand_id,
+        m.seen_brand_name AS brand_name,
+        m.seen_image AS image_url,
+        c.category_ids AS category_ids,
+        c.catalog_price AS catalog_price,
+        c.catalog_price_max AS catalog_price_max,
+        m.*
+    FROM metrics AS m
+    LEFT JOIN catalog AS c ON c.canonical_id = m.pid
+    WHERE (m.appearances > 0 OR m.prev_appearances > 0)
+    {% end %}
+
+NODE scored
+SQL >
+    %
+    SELECT
+        product_id, is_catalog, name, brand_id, brand_name, image_url, category_ids,
+        catalog_price, catalog_price_max,
+        appearances, prev_appearances, wins, prev_wins, carousel_rows, answer_rows,
+        round(if(t.total_cur > 0, 100 * appearances / t.total_cur, 0), 2) AS visibility,
+        round(if(t.total_prev > 0, 100 * prev_appearances / t.total_prev, 0), 2) AS prev_visibility,
+        round(if(appearances > 0, 100 * least(wins, appearances) / appearances, 0), 1) AS win_rate,
+        round(if(prev_appearances > 0, 100 * least(prev_wins, prev_appearances) / prev_appearances, 0), 1) AS prev_win_rate,
+        round(if(pos_n > 0, pos_sum / pos_n, 0), 2) AS avg_position,
+        round(if(prev_pos_n > 0, prev_pos_sum / prev_pos_n, 0), 2) AS prev_avg_position,
+        round(if(rating_n > 0, rating_sum / rating_n, 0), 2) AS rating,
+        round(if(prev_rating_n > 0, prev_rating_sum / prev_rating_n, 0), 2) AS prev_rating,
+        round(if(price_n > 0, price_sum / price_n, 0), 2) AS mentioned_price,
+        round(if(prev_price_n > 0, prev_price_sum / prev_price_n, 0), 2) AS prev_mentioned_price,
+        t.total_cur AS total_executions,
+        t.total_prev AS prev_total_executions,
+        (SELECT currency FROM cur) AS price_currency
+    FROM combined
+    CROSS JOIN totals AS t
+    WHERE 1
+      {% if defined(scope) and scope == 'competitors' %}
+        AND is_catalog = 0
+        AND brand_id != toUUID({{String(own_brand_id, '00000000-0000-0000-0000-000000000000')}})
+      {% end %}
+      {% if defined(own_only) and own_only == '1' %}
+        AND (is_catalog = 1 OR brand_id = toUUID({{String(own_brand_id, '00000000-0000-0000-0000-000000000000')}}))
+      {% end %}
+      {% if defined(brand_id) %} AND toString(brand_id) IN {{Array(brand_id, 'String')}} {% end %}
+      {% if defined(product_id) %} AND toString(product_id) IN {{Array(product_id, 'String')}} {% end %}
+      {% if defined(category_id) %} AND hasAny(arrayMap(x -> toString(x), category_ids), {{Array(category_id, 'String')}}) {% end %}
+      {% if defined(search) %} AND positionCaseInsensitiveUTF8(concat(name, ' ', brand_name), {{String(search)}}) > 0 {% end %}
+
+NODE paged
+SQL >
+    %
+    SELECT
+        *,
+        count() OVER () AS total_rows,
+        countIf(appearances > 0) OVER () AS set_named,
+        round(avg(visibility) OVER (), 2) AS set_avg_visibility,
+        round(100 * sum(least(wins, appearances)) OVER () / greatest(sum(appearances) OVER (), 1), 1) AS set_win_rate,
+        round(sumIf(avg_position * appearances, avg_position > 0) OVER () / greatest(sumIf(appearances, avg_position > 0) OVER (), 1), 2) AS set_avg_position
+    FROM scored
+    ORDER BY
+        {% if defined(order_by) and order_by == 'win_rate' %} win_rate
+        {% elif defined(order_by) and order_by == 'avg_position' %} if(avg_position = 0, 999, avg_position)
+        {% elif defined(order_by) and order_by == 'rating' %} rating
+        {% elif defined(order_by) and order_by == 'mentioned_price' %} mentioned_price
+        {% elif defined(order_by) and order_by == 'catalog_price' %} catalog_price
+        {% elif defined(order_by) and order_by == 'name' %} lower(name)
+        {% elif defined(order_by) and order_by == 'appearances' %} appearances
+        {% else %} visibility
+        {% end %}
+        {% if defined(order_dir) and order_dir == 'asc' %} ASC {% else %} DESC {% end %},
+        appearances DESC, name ASC
+    LIMIT {{Int32(limit, 25)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

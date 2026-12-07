@@ -1,0 +1,62 @@
+DESCRIPTION >
+    One page's numbers over time, every source, for the page drawer's Overview chart: one row per
+    bucket (day, week or month) over the selected period. Same sources and page key as pages.
+
+TOKEN "dashboard_read" READ
+
+NODE page_series_rows
+SQL >
+    %
+    SELECT date, gsc_clicks AS clicks_n, gsc_impressions AS impressions_n, gsc_pos_sum AS pos_sum_n,
+        ga_sessions AS sessions_n, ga_users AS users_n, ga_key_events AS conversions_n, ga_views AS views_n,
+        0 AS cit_n, '' AS prompt_id, toUInt64(0) AS crawls_n, toUInt64(0) AS visits_n
+    FROM page_daily FINAL
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND path = {{String(path, '/', required=True)}}
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(host) %} AND host IN ('', {{String(host)}}) {% end %}
+    UNION ALL
+    SELECT date, 0, 0, 0., 0, 0, 0., 0, 0, '', ai_crawls, ai_visits
+    FROM ai_traffic_page_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND path = {{String(path, '/', required=True)}}
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+    UNION ALL
+    SELECT toDate(c.event_time), 0, 0, 0., 0, 0, 0., 0, 1,
+        if(e.prompt_id = toUUID('00000000-0000-0000-0000-000000000000'), '', toString(e.prompt_id)), toUInt64(0), toUInt64(0)
+    FROM events_citations AS c
+    LEFT JOIN (
+        SELECT execution_id, prompt_id FROM events_executions
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+          AND event_time >= toDateTime({{Date(date_from, required=True)}}) - toIntervalDay(1)
+    ) AS e ON e.execution_id = c.execution_id
+    WHERE c.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND c.execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}}) {% end %}
+      {% if defined(host) %} AND c.source_domain IN ({{String(host)}}, concat('www.', {{String(host)}})) {% end %}
+      AND c.is_primary_domain = 1
+      AND toDate(c.event_time) BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      AND ifNull(nullIf(replaceRegexpOne(replaceRegexpAll(lower(path(c.url)), '/+', '/'), '(.)/$', '\\1'), ''), '/') = {{String(path, '/', required=True)}}
+
+NODE page_series_out
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(date)
+        {% elif defined(granularity) and granularity == 'week' %} toMonday(date)
+        {% else %} date {% end %} AS bucket,
+        sum(clicks_n) AS clicks, sum(impressions_n) AS impressions,
+        if(sum(impressions_n) = 0, NULL, round(sum(pos_sum_n) / sum(impressions_n), 2)) AS position,
+        if(sum(impressions_n) = 0, NULL, round(sum(clicks_n) / sum(impressions_n) * 100, 2)) AS ctr,
+        sum(sessions_n) AS sessions, sum(users_n) AS users, round(sum(conversions_n), 2) AS conversions, sum(views_n) AS views,
+        sum(cit_n) AS citations, uniqExactIf(prompt_id, prompt_id != '') AS prompts,
+        sum(crawls_n) AS ai_crawls, sum(visits_n) AS ai_visits
+    FROM page_series_rows
+    GROUP BY bucket
+    ORDER BY bucket
+    WITH FILL FROM
+        {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(toDate({{Date(date_from, required=True)}})) TO toStartOfMonth(toDate({{Date(date_to, required=True)}})) + toIntervalMonth(1) STEP toIntervalMonth(1)
+        {% elif defined(granularity) and granularity == 'week' %} toMonday(toDate({{Date(date_from, required=True)}})) TO toMonday(toDate({{Date(date_to, required=True)}})) + 7 STEP 7
+        {% else %} toDate({{Date(date_from, required=True)}}) TO toDate({{Date(date_to, required=True)}}) + 1 STEP 1 {% end %}
+
+TYPE endpoint

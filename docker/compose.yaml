@@ -1,0 +1,121 @@
+# Orchly on Docker: the app and the services it needs beside Supabase (docs/platform/self-hosting-docker.md).
+# Supabase runs as its own stack from Supabase's official compose file; this one reaches it through
+# NEXT_PUBLIC_SUPABASE_URL, the address browsers use too.
+#
+#   cp docker/.env.example docker/.env   # then fill it in
+#   docker compose -f docker/compose.yaml up -d
+#
+# The app is the published image of the release in ORCHLY_VERSION. compose.build.yaml builds it from
+# this checkout instead.
+
+name: orchly
+
+services:
+  app:
+    image: ghcr.io/orchly-ai/orchly:${ORCHLY_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    # The addresses of the services below, on the compose network. Set here so .env only holds
+    # what an operator chooses.
+    environment:
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-orchly}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-orchly}
+      UPSTASH_REDIS_REST_URL: http://redis-http:80
+      INNGEST_BASE_URL: http://inngest:8288
+      INNGEST_DEV: "0"
+    ports:
+      - "${ORCHLY_PORT:-3000}:3000"
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      redis-http:
+        condition: service_healthy
+      inngest:
+        condition: service_healthy
+    # Chromium needs more shared memory than Docker's 64 MB default for large pages.
+    shm_size: 512mb
+
+  clickhouse:
+    # The LTS line CI tests the analytics backend against.
+    image: clickhouse/clickhouse-server:26.8
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-orchly}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in docker/.env}
+      # Every date in the analytics pipes is UTC; the schema migration refuses another server time zone.
+      TZ: UTC
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$$CLICKHOUSE_USER\" --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    # Caches and rate limits only, but appendonly keeps rate-limit windows across restarts.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # The app talks to Redis through Upstash's REST protocol (@upstash/redis); this serves that
+  # protocol in front of the Redis above, so the same code runs on Docker, Vercel and Cloudflare.
+  redis-http:
+    image: hiett/serverless-redis-http:0.0.10
+    restart: unless-stopped
+    environment:
+      SRH_MODE: env
+      SRH_TOKEN: ${UPSTASH_REDIS_REST_TOKEN:?set UPSTASH_REDIS_REST_TOKEN in docker/.env}
+      SRH_CONNECTION_STRING: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # The image has no HTTP client that sends the bearer token; an open port is the signal.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "80"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  inngest:
+    image: inngest/inngest:v1.53.0
+    restart: unless-stopped
+    # Polling keeps the function list in step with the app: it picks the app up once it is serving
+    # and again after every rebuild, without a manual sync.
+    command:
+      - inngest
+      - start
+      - --sdk-url=http://app:3000/api/inngest
+      - --poll-interval=60
+      - --sqlite-dir=/var/lib/inngest
+    environment:
+      INNGEST_EVENT_KEY: ${INNGEST_EVENT_KEY:?set INNGEST_EVENT_KEY in docker/.env}
+      INNGEST_SIGNING_KEY: ${INNGEST_SIGNING_KEY:?set INNGEST_SIGNING_KEY in docker/.env}
+    volumes:
+      - inngest-data:/var/lib/inngest
+    ports:
+      # The Inngest dashboard (runs, failures, replays). Bound to localhost: it has no login.
+      - "127.0.0.1:${INNGEST_PORT:-8288}:8288"
+    healthcheck:
+      test: ["CMD", "inngest", "alpha", "doctor", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  clickhouse-data:
+  redis-data:
+  inngest-data:

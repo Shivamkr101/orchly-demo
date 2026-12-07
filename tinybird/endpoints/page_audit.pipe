@@ -1,0 +1,28 @@
+DESCRIPTION >
+    One page's Site Health facts: its row in each of the given crawls (pass the latest and the one
+    before it, so the drawer can show what changed), newest first. Read by the Pages drawer's
+    Content and Health tabs, the get_page agent tool and the single-page audit. Keyed by the shared
+    page key (path), so any source that knows a page can find its audit.
+
+TOKEN "dashboard_read" READ
+
+NODE page_audit_out
+SQL >
+    %
+    SELECT
+        crawl_id, url, url_hash, host, path, status_code, redirect_target, redirect_hops, content_type,
+        indexable, canonical, robots_directives, depth, in_degree,
+        title, meta_description, h1, h1_count, headings, word_count, raw_word_count, rendered_word_count,
+        schema_types, links_internal, links_external, images_total, images_missing_alt,
+        response_time_ms, bytes, lang, published_at, modified_at,
+        health_score, page_scores, pagespeed, issues_critical, issues_warning, issues_observation,
+        analysis, failed_checks, check_values, fetched_at
+    FROM audit_url_snapshots
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND crawl_id IN {{Array(crawl_ids, 'UInt64', required=True)}}
+      -- Crawls from before the page columns (Sep 2026) have no path: key them from the URL.
+      AND if(path != '', path, ifNull(nullIf(replaceRegexpOne(replaceRegexpAll(lower(path(url)), '/+', '/'), '(.)/$', '\\1'), ''), '/')) = {{String(path, '/', required=True)}}
+    ORDER BY crawl_id DESC, fetched_at DESC
+    LIMIT 1 BY crawl_id
+
+TYPE endpoint

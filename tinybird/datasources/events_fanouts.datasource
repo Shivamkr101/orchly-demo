@@ -1,0 +1,23 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Query fan-out events (one row per expanded web-search query per execution).
+    Brand-agnostic. query_normalized is the grouping key for "top fan-out queries".
+    country / event_time present on the source row; denormalized for consistency.
+
+SCHEMA >
+    `execution_id` UUID `json:$.execution_id`,
+    `workspace_id` UUID `json:$.workspace_id`,
+    `topic_id` UUID `json:$.topic_id`,
+    `prompt_id` UUID `json:$.prompt_id`,
+    `platform` LowCardinality(String) `json:$.platform`,
+    `country` LowCardinality(String) `json:$.country`,
+    `event_time` DateTime `json:$.event_time`,
+    `query_text` String `json:$.query_text`,
+    `query_normalized` String `json:$.query_normalized`,
+    `query_index` UInt16 `json:$.query_index`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(event_time)"
+ENGINE_SORTING_KEY "workspace_id, platform, topic_id, event_time, execution_id, query_index"
+ENGINE_TTL "event_time + toIntervalDay(760)"

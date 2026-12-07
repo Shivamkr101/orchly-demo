@@ -1,0 +1,48 @@
+DESCRIPTION >
+    The pages behind a group or a claim: sources cited by the answers the statements came from,
+    ranked by how many of those answers cite them. Without group_id / claim_key it ranks sources over
+    every perception answer about the brand. With answer_id: that one answer's citations, in order.
+
+TOKEN "dashboard_read" READ
+
+NODE answers
+SQL >
+    %
+    {% if defined(answer_id) %}
+    SELECT toUUID({{String(answer_id)}}) AS answer_id
+    {% else %}
+    SELECT DISTINCT s.answer_id AS answer_id
+    FROM perception_statements s
+    WHERE s.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(kind) %} AND s.kind = {{String(kind)}} {% end %}
+      {% if defined(brand_id) %} AND s.brand_id = {{String(brand_id)}} {% end %}
+      {% if defined(claim_key) %} AND s.claim_key = {{String(claim_key)}} {% end %}
+      {% if defined(group_id) %}
+      AND s.term_key IN (
+          SELECT term_key FROM perception_term_map FINAL
+          WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND group_id = {{String(group_id)}}
+      )
+      {% end %}
+      {% if defined(date_from) %} AND toDate(s.event_time) >= {{Date(date_from)}} {% end %}
+      {% if defined(date_to) %} AND toDate(s.event_time) <= {{Date(date_to)}} {% end %}
+      {% if defined(platform) %} AND s.platform IN {{Array(platform, 'String')}} {% end %}
+    {% end %}
+
+NODE perception_sources_node
+SQL >
+    %
+    SELECT
+        url,
+        any(domain) AS domain,
+        argMax(title, length(title)) AS title,
+        any(source_type) AS source_type,
+        uniqExact(answer_id) AS answers,
+        groupUniqArray(platform) AS platforms,
+        min(position) AS first_position
+    FROM perception_citations
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND answer_id IN (SELECT answer_id FROM answers) AND url != ''
+    GROUP BY url
+    ORDER BY answers DESC, first_position
+    LIMIT {{Int32(limit, 25)}}
+
+TYPE endpoint

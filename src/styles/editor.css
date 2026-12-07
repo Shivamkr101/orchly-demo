@@ -1,0 +1,259 @@
+/*
+ * Rich text: the typography plugin's `prose` themed onto the tokens, plus the few Tiptap rules a
+ * utility cannot express. Editors size themselves with `prose text-base` (reading) or
+ * `prose text-sm` (compact inputs); nothing here sets a size.
+ *
+ * The theming below sits in `utilities`, and that is load-bearing rather than a preference. The
+ * plugin ships `.prose` through `addComponents`, which Tailwind v4 compiles into the UTILITIES
+ * layer, so a rule written in `components` loses to it however late it appears or however specific
+ * it is: layer order is settled before specificity is ever consulted. That is the whole reason the
+ * body text kept rendering in the plugin's grey, links in its near-black, and table cells with the
+ * first column flush left, while the declarations saying otherwise sat right here looking correct.
+ *
+ * Ties are then settled by source order, which we win: the plugin wraps every one of its own
+ * selectors in `:where()`, so they all weigh (0,1,0) and this file is imported after the plugin.
+ *
+ * Only rules that have to beat the plugin belong in here. Everything else stays in `components`
+ * below, where a utility class on the element still wins, which is how it should be.
+ */
+
+@layer utilities {
+  .prose {
+    --tw-prose-body: var(--foreground);
+    --tw-prose-headings: var(--foreground);
+    --tw-prose-lead: var(--foreground-secondary);
+    --tw-prose-links: var(--interactive);
+    --tw-prose-bold: var(--foreground);
+    --tw-prose-counters: var(--muted-foreground);
+    --tw-prose-bullets: var(--muted-foreground);
+    --tw-prose-hr: var(--border);
+    --tw-prose-quotes: var(--foreground);
+    --tw-prose-quote-borders: var(--tone-blue-solid);
+    --tw-prose-captions: var(--muted-foreground);
+    --tw-prose-kbd: var(--foreground);
+    --tw-prose-code: var(--foreground);
+    --tw-prose-pre-code: var(--foreground);
+    --tw-prose-pre-bg: var(--subtle);
+    --tw-prose-th-borders: var(--border-strong);
+    --tw-prose-td-borders: var(--border);
+    max-width: none;
+  }
+
+  /*
+   * The document column: 720px of text and images, the cover included (DocumentCover), with the
+   * side padding outside it. Here, after `.prose` and one class more specific, because the rule above
+   * cancels any max-w utility on the same element: the body ran wider than its own cover.
+   */
+  .doc-column {
+    max-width: calc(45rem + 4rem);
+    margin-inline: auto;
+    padding-inline: 2rem;
+    width: 100%;
+  }
+  .prose.doc-column {
+    max-width: calc(45rem + 4rem);
+  }
+
+  .prose :where(h1, h2, h3, h4, h5, h6):not(:where(.not-prose *)) {
+    font-weight: var(--weight-heading);
+    letter-spacing: -0.01em;
+  }
+
+  .prose :where(strong, b):not(:where(.not-prose *)) {
+    font-weight: var(--weight-heading);
+  }
+
+  /* The underline is drawn from the link's own colour rather than from a grey border token: these
+     rules only started applying once this file moved layers, and a 10%-black rule under blue text
+     reads as a smudge under it rather than as part of it. Full strength on hover. */
+  .prose :where(a):not(:where(.not-prose *)) {
+    font-weight: inherit;
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+    text-underline-offset: 2px;
+  }
+
+  .prose :where(a):not(:where(.not-prose *)):hover {
+    text-decoration-color: currentColor;
+  }
+
+  /*
+   * A quote reads as a panel rather than as a rule in the margin: the app's blue tone behind it and
+   * the same blue the rest of the app uses for links down its edge, both from the tone tokens. Its
+   * words take the body colour, because a greyed quote reads as less certain than the text around
+   * it rather than as set apart from it.
+   *
+   * The plugin supplies the bar and the inset on the left; the other three sides have to come from
+   * here or the words sit hard against the fill. Square where the bar is, rounded away from it.
+   */
+  .prose :where(blockquote):not(:where(.not-prose *)) {
+    background-color: var(--tone-blue-bg);
+    border-radius: 0 var(--radius-lg, 8px) var(--radius-lg, 8px) 0;
+    padding-block: 0.75em;
+    padding-inline-end: 1em;
+  }
+
+  .prose :where(code):not(:where(pre code, .not-prose *)) {
+    background-color: var(--muted);
+    border-radius: 4px;
+    padding: 0.125em 0.375em;
+    font-weight: var(--weight-emphasis);
+  }
+
+  .prose :where(code):not(:where(.not-prose *))::before,
+  .prose :where(code):not(:where(.not-prose *))::after {
+    content: none;
+  }
+
+  /* Tables in the editors: full width, a hairline grid, a subtle header row, images rounded. */
+  .prose :where(table):not(:where(.not-prose *)) {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  /*
+   * The plugin flushes the first and last cell against the text column, which is right for a table
+   * set in an article and wrong for one with drawn borders: it puts the first column's text hard
+   * against the line. Every cell takes the same inset instead, so the grid reads as a grid. The
+   * shorthand is what resets the plugin's `padding-inline-start`.
+   */
+  .prose :where(th, td):not(:where(.not-prose *)) {
+    border: 1px solid var(--border);
+    padding: 0.5rem 0.75rem;
+    text-align: left;
+  }
+  .prose :where(th):not(:where(.not-prose *)) {
+    background-color: var(--subtle);
+  }
+  .prose :where(img):not(:where(.not-prose *)) {
+    border-radius: var(--radius-lg, 8px);
+  }
+  .prose :where(pre):not(:where(.not-prose *)) {
+    border-radius: 12px;
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+
+}
+
+@layer components {
+  /* Tiptap */
+  .ProseMirror {
+    outline: none;
+  }
+
+  .ProseMirror p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    pointer-events: none;
+    color: var(--muted-foreground);
+  }
+
+  .ProseMirror .is-dragging-block {
+    opacity: 0.35;
+    transition: opacity 120ms ease;
+  }
+
+  .ProseMirror-dropcursor {
+    border-radius: 2px;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive) 25%, transparent);
+  }
+
+  /* Document comments */
+  .cmt-anchor {
+    background-color: var(--tone-amber-bg);
+    border-bottom: 2px solid var(--tone-amber-ring);
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+
+  .cmt-anchor:hover,
+  .cmt-anchor-active {
+    background-color: var(--tone-amber-ring);
+  }
+
+  .cmt-mention {
+    display: inline-block;
+    padding: 0 4px;
+    border-radius: 4px;
+    background-color: var(--tone-blue-bg);
+    color: var(--tone-blue-fg);
+    font-weight: var(--weight-emphasis);
+    white-space: nowrap;
+  }
+
+  .cmt-mention-me {
+    background-color: var(--tone-blue-ring);
+  }
+
+  /* Suggested edits (accept / reject diff) */
+  .sugg-old {
+    background-color: var(--tone-red-bg);
+    text-decoration: line-through;
+    text-decoration-color: var(--tone-red-fg);
+    border-radius: 2px;
+  }
+
+  .sugg-wrap {
+    display: block;
+    margin: 8px 0;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: inset 0 0 0 1px var(--tone-green-ring);
+  }
+
+  .sugg-new {
+    padding: 8px 12px;
+    background-color: var(--tone-green-bg);
+  }
+
+  .sugg-new > :first-child {
+    margin-top: 0;
+  }
+
+  .sugg-new > :last-child {
+    margin-bottom: 0;
+  }
+
+  .sugg-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-top: 1px solid var(--tone-green-ring);
+    background-color: var(--background);
+  }
+
+  .sugg-reason {
+    flex: 1;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--foreground-secondary);
+  }
+
+  .sugg-accept,
+  .sugg-reject {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: var(--weight-emphasis);
+  }
+
+  .sugg-accept {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .sugg-accept:hover {
+    background-color: var(--primary-hover);
+  }
+
+  .sugg-reject {
+    background-color: var(--secondary);
+    color: var(--foreground);
+    box-shadow: var(--shadow-control);
+  }
+
+  .sugg-reject:hover {
+    background-color: var(--accent);
+  }
+}

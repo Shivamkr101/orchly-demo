@@ -1,0 +1,32 @@
+diff --git a/node_modules/next/dist/build/webpack/plugins/flight-manifest-plugin.js b/node_modules/next/dist/build/webpack/plugins/flight-manifest-plugin.js
+index 735f35f..a8a1523 100644
+--- a/node_modules/next/dist/build/webpack/plugins/flight-manifest-plugin.js
++++ b/node_modules/next/dist/build/webpack/plugins/flight-manifest-plugin.js
+@@ -371,8 +371,9 @@ class ClientReferenceManifestPlugin {
+             }
+             // We also need to create manifests for route handler entrypoints to
+             // enable `'use cache'`.
+-            if (/\/route$/.test(entryName)) {
+-                manifestEntryFiles.push(entryName);
++            // A route handler's entry name can have extensions too (app/foo/route.ee).
++            if (/\/route(\.[^/]+)?$/.test(entryName)) {
++                manifestEntryFiles.push(entryName.replace(/\/route(\.[^/]+)?$/, '/route'));
+             }
+             const groupName = entryNameToGroupName(entryName);
+             if (!manifestsPerGroup.has(groupName)) {
+diff --git a/node_modules/next/dist/esm/build/webpack/plugins/flight-manifest-plugin.js b/node_modules/next/dist/esm/build/webpack/plugins/flight-manifest-plugin.js
+index 9991ba5..503b2f7 100644
+--- a/node_modules/next/dist/esm/build/webpack/plugins/flight-manifest-plugin.js
++++ b/node_modules/next/dist/esm/build/webpack/plugins/flight-manifest-plugin.js
+@@ -322,8 +322,9 @@ export class ClientReferenceManifestPlugin {
+             }
+             // We also need to create manifests for route handler entrypoints to
+             // enable `'use cache'`.
+-            if (/\/route$/.test(entryName)) {
+-                manifestEntryFiles.push(entryName);
++            // A route handler's entry name can have extensions too (app/foo/route.ee).
++            if (/\/route(\.[^/]+)?$/.test(entryName)) {
++                manifestEntryFiles.push(entryName.replace(/\/route(\.[^/]+)?$/, '/route'));
+             }
+             const groupName = entryNameToGroupName(entryName);
+             if (!manifestsPerGroup.has(groupName)) {

@@ -1,0 +1,22 @@
+DESCRIPTION >
+    AI-traffic per-day bot/human/total visits for the chart, from the ai_traffic_daily rollup.
+
+TOKEN "dashboard_read" READ
+
+NODE out
+SQL >
+    %
+    SELECT
+        date,
+        sumIf(visits, visitor_type = 'bot') AS bot_visits,
+        sumIf(visits, visitor_type = 'human') AS human_visits,
+        sum(visits) AS total_visits
+    FROM ai_traffic_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND bot_verification != 'spoofed'
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(platform) %} AND bot_platform = {{String(platform)}} {% end %}
+    GROUP BY date
+    ORDER BY date
+
+TYPE endpoint

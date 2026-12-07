@@ -1,0 +1,26 @@
+DESCRIPTION >
+    Daily per-brand mention rollup. The hot path for Overview / Comparison / leaderboard / visibility.
+    Keyed by brand_id (canonical), so every brand is symmetric and aliases are pre-merged.
+    mention_type kept as a dimension for prominence-weighted views. Weekly/monthly derived at query time.
+    Maintained incrementally by mv_mentions_daily.
+
+SCHEMA >
+    `workspace_id` UUID,
+    `brand_id` UUID,
+    `platform` LowCardinality(String),
+    `topic_id` UUID,
+    `mention_type` LowCardinality(String),
+    `country` LowCardinality(String),
+    `day` Date,
+    `brand_name` AggregateFunction(argMax, String, DateTime),
+    `mention_rows` AggregateFunction(count),
+    `executions_with_brand` AggregateFunction(uniq, UUID),
+    `total_mentions` AggregateFunction(sum, UInt32),
+    `avg_rank` AggregateFunction(avgIf, UInt16, UInt8),
+    `recip_rank` AggregateFunction(sumIf, Float64, UInt8),
+    `avg_sentiment` AggregateFunction(avg, Float32),
+    `primary_mentions` AggregateFunction(sum, UInt8)
+
+ENGINE "AggregatingMergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(day)"
+ENGINE_SORTING_KEY "workspace_id, brand_id, platform, topic_id, mention_type, country, day"

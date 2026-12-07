@@ -1,0 +1,34 @@
+DESCRIPTION >
+    Sentiment over time for one brand: per bucket, answers mentioning it, the positive / neutral /
+    negative mention split and the sentiment score (positive 100, neutral 50, negative 0, averaged).
+    granularity = day (default) | week | month. Reads raw events_mentions for the label split.
+
+TOKEN "dashboard_read" READ
+
+NODE sentiment_timeseries_node
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %}
+            toStartOfMonth(toDate(event_time))
+        {% elif defined(granularity) and granularity == 'week' %}
+            toStartOfWeek(toDate(event_time), 1)
+        {% else %}
+            toDate(event_time)
+        {% end %} AS date,
+        uniq(execution_id) AS answers,
+        countIf(sentiment_label = 'positive') AS positive,
+        countIf(sentiment_label NOT IN ('positive', 'negative')) AS neutral,
+        countIf(sentiment_label = 'negative') AS negative,
+        round(avg(toFloat32(multiIf(sentiment_label = 'positive', 100, sentiment_label = 'negative', 0, 50))), 1) AS avg_sentiment
+    FROM events_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY date
+    ORDER BY date
+
+TYPE endpoint

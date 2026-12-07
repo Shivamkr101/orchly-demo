@@ -1,0 +1,108 @@
+DESCRIPTION >
+    The Pages tab filter menus: how many pages in the CURRENT view fail each check.
+
+    A filter menu without counts is a guessing game. Ahrefs' Page explorer earns its filters by
+    putting the number beside every option, so "Title missing 0 / Meta description too short 71"
+    tells you where the work is before you click anything. This pipe is that number.
+
+    THE RULE THE COUNTS FOLLOW. Every count is measured over the set the table is already showing —
+    the same folder, the same URL search, the same filters already ticked. So a count reads as "add
+    this filter and you get N rows", and clicking it lands on exactly that number. The alternative,
+    counting over the whole crawl, would show 71 beside an option that returns 3 once the folder
+    filter is taken into account, and a filter menu that lies about its own result is worse than one
+    with no numbers at all.
+
+    That is also why the filters compose with AND rather than replacing each other: with AND, the
+    count shown is the result you get. A menu that replaced the previous selection would need its
+    own counts computed with that selection removed, and every menu would then be counting a
+    different set than the one on screen.
+
+    THE DUPLICATION. The base node and the filter block below are a copy of
+    audit_pages_joined, because Tinybird pipes have no include. They must stay identical: this pipe
+    counts what that one returns, and a filter that drifts between them would put a count beside an
+    option that produces a different number of rows. Change one, change both.
+
+TOKEN "dashboard_read" READ
+
+NODE audit_base
+SQL >
+    %
+    SELECT
+      url,
+      -- A folder is the first path segment, but ONLY when there is something beneath it. `/about`
+      -- has path_1 = 'about' and would otherwise become a one-page "folder" of its own, which is a
+      -- page mislabelled as a section. path_2 is empty exactly when the URL sits at the root, so a
+      -- root-level page belongs to the root alongside the homepage.
+      if(path_2 != '', path_1, '') AS folder,
+      status_code,
+      indexable,
+      raw_word_count,
+      rendered_word_count,
+      length(failed_checks) AS failed,
+      failed_checks
+    FROM audit_url_snapshots
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_id = {{String(site_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND crawl_id = {{UInt64(crawl_id, 0, required=True)}}
+
+NODE scoped
+SQL >
+    %
+    SELECT
+      a.failed AS failed,
+      a.failed_checks AS failed_checks,
+      a.status_code AS status_code,
+      a.indexable AS indexable,
+      a.raw_word_count AS raw_word_count,
+      a.rendered_word_count AS rendered_word_count
+    FROM audit_base AS a
+    WHERE 1 = 1
+      {% if defined(folder) %}
+        -- '__root__' is how the API layer names the site root, whose stored path_1 is the empty
+        -- string. It cannot send '' directly: the query builder drops empty parameters, so
+        -- filtering for the root would silently return every page instead of just the homepage.
+        AND a.folder = if({{String(folder)}} = '__root__', '', {{String(folder)}})
+      {% end %}
+      {% if defined(url_like) %} AND positionCaseInsensitive(a.url, {{String(url_like)}}) > 0 {% end %}
+      -- hasAll, not hasAny: two ticked checks mean "pages that fail both", which is what the menu
+      -- counts promise and what the chips above the table read as.
+      {% if defined(checks) %} AND hasAll(a.failed_checks, {{Array(checks, 'String')}}) {% end %}
+      {% if defined(only) %}
+        AND (NOT has({{Array(only, 'String')}}, 'failing') OR a.failed > 0)
+        AND (NOT has({{Array(only, 'String')}}, 'rendered_only') OR (a.raw_word_count < 50 AND a.rendered_word_count >= 50))
+        AND (NOT has({{Array(only, 'String')}}, 'noindex') OR a.indexable = 0)
+        AND (NOT has({{Array(only, 'String')}}, 'error') OR a.status_code >= 400)
+      {% end %}
+
+NODE facet_counts
+SQL >
+    -- The four view filters, unpivoted into the same (key, urls) shape the check counts use, so
+    -- the route merges one list instead of two. Built as an array of tuples and arrayJoined a level
+    -- up because ClickHouse will not arrayJoin over aggregates computed in the same SELECT.
+    SELECT tup.1 AS key, tup.2 AS urls
+    FROM (
+      SELECT arrayJoin(counts) AS tup
+      FROM (
+        SELECT [
+          ('failing', countIf(failed > 0)),
+          ('rendered_only', countIf(raw_word_count < 50 AND rendered_word_count >= 50)),
+          ('noindex', countIf(indexable = 0)),
+          ('error', countIf(status_code >= 400))
+        ] AS counts
+        FROM scoped
+      )
+    )
+
+NODE out
+SQL >
+    -- One check id per row, prefixed so a check can never collide with a view filter's key. The
+    -- route resolves the id against the registry and drops what it does not recognise, which is how
+    -- a check retired since the crawl stops appearing in a menu.
+    SELECT key, urls
+    FROM facet_counts
+    UNION ALL
+    SELECT concat('check:', id) AS key, count() AS urls
+    FROM (SELECT arrayJoin(failed_checks) AS id FROM scoped)
+    GROUP BY key
+
+TYPE endpoint

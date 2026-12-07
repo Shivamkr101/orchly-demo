@@ -1,0 +1,40 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    One row per product per AI answer (execution), from BOTH surfaces: products named in the answer
+    text (extracted by the grounded detector, span-verified) and product cards in a shopping carousel.
+    A product in both surfaces in one answer is ONE row with source = 'both'.
+    product_id = the SEEN product id (deterministic at ingest, shopping_products.id). It is never
+    rewritten: the mapping to a canonical / catalog product lives in dim_shopping_products and is
+    applied at query time, so a catalog upload re-attributes the whole history.
+    position = 1-based rank among the products in that answer (answer order first, carousel-only cards
+    after); position 1 = the top recommendation (win). mentioned_price is the price the AI quoted (0 if
+    none), in currency. context = the verified quote describing the product (<= 300 chars).
+    Docs: docs/features/shopping-visibility.md.
+
+SCHEMA >
+    `execution_id` UUID `json:$.execution_id`,
+    `workspace_id` UUID `json:$.workspace_id`,
+    `topic_id` UUID `json:$.topic_id`,
+    `prompt_id` UUID `json:$.prompt_id`,
+    `platform` LowCardinality(String) `json:$.platform`,
+    `country` LowCardinality(String) `json:$.country`,
+    `event_time` DateTime `json:$.event_time`,
+    `product_id` UUID `json:$.product_id`,
+    `brand_id` UUID `json:$.brand_id`,
+    `brand_name` String `json:$.brand_name`,
+    `product_name` String `json:$.product_name`,
+    `position` UInt16 `json:$.position`,
+    `source` LowCardinality(String) `json:$.source`,
+    `mentioned_price` Float32 `json:$.mentioned_price`,
+    `currency` LowCardinality(String) `json:$.currency`,
+    `rating` Float32 `json:$.rating`,
+    `reviews` UInt32 `json:$.reviews`,
+    `image_url` String `json:$.image_url`,
+    `context` String `json:$.context`,
+    `is_own` UInt8 `json:$.is_own`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(event_time)"
+ENGINE_SORTING_KEY "workspace_id, event_time, product_id, execution_id"
+ENGINE_TTL "event_time + toIntervalDay(400)"

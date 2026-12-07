@@ -1,0 +1,27 @@
+DESCRIPTION >
+    What the previous crawl concluded about each page, for the content-hash gate.
+
+    Three fields, deliberately, not whole snapshots: the gate compares a hash, and pulling ~96,000
+    wide rows including the extras blob to do that would be the same mistake that moved these
+    tables out of Postgres in the first place.
+
+    The analysis lives inside the extras blob, so it is extracted here in ClickHouse rather than by
+    shipping every blob back to be parsed in Node.
+
+TOKEN "dashboard_read" READ
+
+NODE out
+SQL >
+    %
+    SELECT
+        url_hash,
+        content_hash,
+        -- The analysis has its own column since Sep 2026; older rows carry it inside extras.
+        if(analysis != '', analysis, JSONExtractRaw(extras, 'analysis')) AS analysis
+    FROM audit_url_snapshots
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_id = {{String(site_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND crawl_id = {{UInt64(crawl_id, 0, required=True)}}
+      AND (analysis != '' OR JSONExtractRaw(extras, 'analysis') NOT IN ('', 'null'))
+
+TYPE endpoint

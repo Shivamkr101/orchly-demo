@@ -1,0 +1,36 @@
+DESCRIPTION >
+    Per-query GSC aggregate (clicks/impressions/ctr/position) over [date_from, date_to], ordered by clicks.
+    Internal read for shared-reports / action-center (replaces gsc_query_periods reads).
+
+TOKEN "dashboard_read" READ
+
+NODE gsc_query_metrics_agg
+SQL >
+    %
+    SELECT
+        query,
+        sum(clicks) AS clicks_sum,
+        sum(impressions) AS impr_sum,
+        sum(sum_position) AS pos_sum
+    FROM gsc_facts
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_url = {{String(site_url, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' AND source_key = {{String(site_url, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' AND source_key = {{String(site_url, required=True)}}))
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+    GROUP BY query
+
+NODE gsc_query_metrics_out
+SQL >
+    %
+    SELECT
+        query,
+        clicks_sum AS clicks,
+        impr_sum AS impressions,
+        round(if(impr_sum > 0, clicks_sum / impr_sum, 0), 4) AS ctr,
+        round(if(impr_sum > 0, pos_sum / impr_sum, 0), 2) AS position
+    FROM gsc_query_metrics_agg
+    ORDER BY clicks DESC
+    LIMIT {{Int32(limit, 1000)}}
+
+TYPE endpoint

@@ -1,0 +1,213 @@
+DESCRIPTION >
+    GSC dimension table, powers every bottom tab. `dimension` picks the GROUP BY column
+    (query | page | country | device). Returns current-period clicks/impressions/ctr/position plus
+    % change vs the previous period, sorted by trend (highest | growing | declining) on the chosen
+    sort_metric, paginated. Raw previous-period values ride along (clicks_prev, impressions_prev, ctr_prev,
+    position_prev, clicks_delta, impressions_delta). Optional, for the agent: include_lost=1 also returns
+    rows that had data last period and none this period (they are otherwise invisible to a "what dropped"
+    question), and sort_abs=1 ranks growing/declining by absolute change rather than percent. ALL filters (country/device + query/page contains/is/is-not) apply to both
+    periods, so the tab is always consistent with the chart and KPIs above it.
+
+    cur/prev nodes emit raw sums only (so aliases never shadow columns); the joined node derives
+    ctr/position and deltas from plain columns. total_rows = distinct groups before LIMIT, for pagination.
+
+    SOURCE depends on the call, the same rule the chart and KPIs follow:
+    - page tab with no filter at all: gsc_page_daily (GSC's own per-page numbers).
+    - country or device tab with no query/page/text/segment/keyword_type filter: gsc_totals_daily (still
+      filterable by country and device).
+    - everything else, including every query tab and any page/query/text filter: the gsc_facts cube.
+    The cube drops anonymised queries, so its page and country/device sums run low; the two small tables
+    keep them and match Search Console: page clicks typically run 1.5–3x the cube's, and pages appear
+    that the cube never saw. Page impressions and position are per page, as GSC's Pages report gives them. Country/device
+    impressions come from property totals, so they can be LOWER than the cube's: the
+    cube counts one search that shows two of your pages twice. The table is picked with table() so the
+    pipe's dependencies list all three, and each read is 4 to 9x fewer rows than the cube.
+
+    Both periods stay as two scans joined on dim: a single sumIf scan was measured and was no faster on
+    the small tables and about 10% slower on the cube.
+
+TOKEN "dashboard_read" READ
+
+NODE gsc_dimension_cur
+SQL >
+    %
+    {% set text_filter = defined(query_eq) or defined(query_not_eq) or defined(query_contains) or defined(query_not_contains) or defined(page_eq) or defined(page_not_eq) or defined(page_contains) or defined(page_not_contains) or defined(query_contains_any) or defined(query_not_contains_any) or defined(grp_match) or defined(keyword_type) %}
+    {% set use_pages = defined(dimension) and dimension == 'page' and not text_filter and not defined(country) and not defined(device) %}
+    {% set use_totals = defined(dimension) and dimension in ('country', 'device') and not text_filter %}
+    SELECT
+        {% if use_pages %} page {% else %} {{column(dimension, 'query')}} {% end %} AS dim,
+        sum(clicks) AS clicks_sum,
+        sum(impressions) AS impr_sum,
+        sum(sum_position) AS pos_sum,
+        min(date) AS first_date,
+        max(date) AS last_date
+    FROM {% if use_pages %} {{table('gsc_page_daily')}} {% elif use_totals %} {{table('gsc_totals_daily')}} {% else %} {{table('gsc_facts')}} {% end %}
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_url = {{String(site_url, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if use_pages %} 'gsc_page_daily' {% elif use_totals %} 'gsc_totals_daily' {% else %} 'gsc_facts' {% end %} AND source_key = {{String(site_url, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if use_pages %} 'gsc_page_daily' {% elif use_totals %} 'gsc_totals_daily' {% else %} 'gsc_facts' {% end %} AND source_key = {{String(site_url, required=True)}}))
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(query_eq) %} AND query = {{String(query_eq)}} {% end %}
+      {% if defined(query_not_eq) %} AND query != {{String(query_not_eq)}} {% end %}
+      {% if defined(query_contains) %} AND positionCaseInsensitiveUTF8(query, {{String(query_contains)}}) > 0 {% end %}
+      {% if defined(query_not_contains) %} AND positionCaseInsensitiveUTF8(query, {{String(query_not_contains)}}) = 0 {% end %}
+      {% if defined(page_eq) %} AND page = {{String(page_eq)}} {% end %}
+      {% if defined(page_not_eq) %} AND page != {{String(page_not_eq)}} {% end %}
+      {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+      {% if defined(page_not_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_not_contains)}}) = 0 {% end %}
+      {% if defined(query_contains_any) %} AND multiSearchAnyCaseInsensitiveUTF8(query, {{Array(query_contains_any, 'String')}}) > 0 {% end %}
+      {% if defined(query_not_contains_any) %} AND multiSearchAnyCaseInsensitiveUTF8(query, {{Array(query_not_contains_any, 'String')}}) = 0 {% end %}
+      {% if defined(grp_match) %} AND (
+        {% if grp_match == 'any' %}
+          ( {% if defined(grp_contains) %} multiSearchAnyCaseInsensitiveUTF8(page, {{Array(grp_contains, 'String')}}) > 0 {% else %} 0 {% end %}
+            {% if defined(grp_equals) %} OR has({{Array(grp_equals, 'String')}}, page) {% end %} )
+        {% else %}
+          1
+          {% if defined(grp_contains) %} AND arrayAll(t -> positionCaseInsensitiveUTF8(page, t) > 0, {{Array(grp_contains, 'String')}}) {% end %}
+          {% if defined(grp_equals) %} AND has({{Array(grp_equals, 'String')}}, page) {% end %}
+          {% if defined(grp_not_contains) %} AND NOT arrayExists(t -> positionCaseInsensitiveUTF8(page, t) > 0, {{Array(grp_not_contains, 'String')}}) {% end %}
+        {% end %}
+      ) {% end %}
+      {% if defined(keyword_type) and keyword_type == 'question' %} AND (position(query, '?') > 0 OR match(query, '(?i)^(who|what|when|where|why|how|which|whose|whom|can|could|do|does|did|is|are|will|would|should|has|have) ')) {% end %}
+      {% if defined(keyword_type) and keyword_type == 'long_tail' %} AND length(splitByChar(' ', trimBoth(query))) >= 4 {% end %}
+      {% if defined(keyword_type) and keyword_type == 'short_tail' %} AND length(splitByChar(' ', trimBoth(query))) <= 2 {% end %}
+      {% if defined(keyword_type) and keyword_type == 'comparison' %} AND multiSearchAnyCaseInsensitiveUTF8(query, ['vs ', 'versus', 'alternative', 'compare', 'comparison', 'best ', 'top ']) > 0 {% end %}
+      {% if defined(keyword_type) and keyword_type == 'commercial' %} AND multiSearchAnyCaseInsensitiveUTF8(query, ['buy ', 'price', 'pricing', 'cost', 'cheap', 'discount', 'coupon', 'for sale', 'near me']) > 0 {% end %}
+    GROUP BY dim
+
+NODE gsc_dimension_prev
+SQL >
+    %
+    {% set text_filter = defined(query_eq) or defined(query_not_eq) or defined(query_contains) or defined(query_not_contains) or defined(page_eq) or defined(page_not_eq) or defined(page_contains) or defined(page_not_contains) or defined(query_contains_any) or defined(query_not_contains_any) or defined(grp_match) or defined(keyword_type) %}
+    {% set use_pages = defined(dimension) and dimension == 'page' and not text_filter and not defined(country) and not defined(device) %}
+    {% set use_totals = defined(dimension) and dimension in ('country', 'device') and not text_filter %}
+    SELECT
+        {% if use_pages %} page {% else %} {{column(dimension, 'query')}} {% end %} AS dim,
+        sum(clicks) AS clicks_sum,
+        sum(impressions) AS impr_sum,
+        sum(sum_position) AS pos_sum,
+        min(date) AS first_date,
+        max(date) AS last_date
+    FROM {% if use_pages %} {{table('gsc_page_daily')}} {% elif use_totals %} {{table('gsc_totals_daily')}} {% else %} {{table('gsc_facts')}} {% end %}
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_url = {{String(site_url, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if use_pages %} 'gsc_page_daily' {% elif use_totals %} 'gsc_totals_daily' {% else %} 'gsc_facts' {% end %} AND source_key = {{String(site_url, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if use_pages %} 'gsc_page_daily' {% elif use_totals %} 'gsc_totals_daily' {% else %} 'gsc_facts' {% end %} AND source_key = {{String(site_url, required=True)}}))
+      AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(query_eq) %} AND query = {{String(query_eq)}} {% end %}
+      {% if defined(query_not_eq) %} AND query != {{String(query_not_eq)}} {% end %}
+      {% if defined(query_contains) %} AND positionCaseInsensitiveUTF8(query, {{String(query_contains)}}) > 0 {% end %}
+      {% if defined(query_not_contains) %} AND positionCaseInsensitiveUTF8(query, {{String(query_not_contains)}}) = 0 {% end %}
+      {% if defined(page_eq) %} AND page = {{String(page_eq)}} {% end %}
+      {% if defined(page_not_eq) %} AND page != {{String(page_not_eq)}} {% end %}
+      {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+      {% if defined(page_not_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_not_contains)}}) = 0 {% end %}
+      {% if defined(query_contains_any) %} AND multiSearchAnyCaseInsensitiveUTF8(query, {{Array(query_contains_any, 'String')}}) > 0 {% end %}
+      {% if defined(query_not_contains_any) %} AND multiSearchAnyCaseInsensitiveUTF8(query, {{Array(query_not_contains_any, 'String')}}) = 0 {% end %}
+      {% if defined(grp_match) %} AND (
+        {% if grp_match == 'any' %}
+          ( {% if defined(grp_contains) %} multiSearchAnyCaseInsensitiveUTF8(page, {{Array(grp_contains, 'String')}}) > 0 {% else %} 0 {% end %}
+            {% if defined(grp_equals) %} OR has({{Array(grp_equals, 'String')}}, page) {% end %} )
+        {% else %}
+          1
+          {% if defined(grp_contains) %} AND arrayAll(t -> positionCaseInsensitiveUTF8(page, t) > 0, {{Array(grp_contains, 'String')}}) {% end %}
+          {% if defined(grp_equals) %} AND has({{Array(grp_equals, 'String')}}, page) {% end %}
+          {% if defined(grp_not_contains) %} AND NOT arrayExists(t -> positionCaseInsensitiveUTF8(page, t) > 0, {{Array(grp_not_contains, 'String')}}) {% end %}
+        {% end %}
+      ) {% end %}
+      {% if defined(keyword_type) and keyword_type == 'question' %} AND (position(query, '?') > 0 OR match(query, '(?i)^(who|what|when|where|why|how|which|whose|whom|can|could|do|does|did|is|are|will|would|should|has|have) ')) {% end %}
+      {% if defined(keyword_type) and keyword_type == 'long_tail' %} AND length(splitByChar(' ', trimBoth(query))) >= 4 {% end %}
+      {% if defined(keyword_type) and keyword_type == 'short_tail' %} AND length(splitByChar(' ', trimBoth(query))) <= 2 {% end %}
+      {% if defined(keyword_type) and keyword_type == 'comparison' %} AND multiSearchAnyCaseInsensitiveUTF8(query, ['vs ', 'versus', 'alternative', 'compare', 'comparison', 'best ', 'top ']) > 0 {% end %}
+      {% if defined(keyword_type) and keyword_type == 'commercial' %} AND multiSearchAnyCaseInsensitiveUTF8(query, ['buy ', 'price', 'pricing', 'cost', 'cheap', 'discount', 'coupon', 'for sale', 'near me']) > 0 {% end %}
+    GROUP BY dim
+
+NODE gsc_dimension_joined
+SQL >
+    %
+    SELECT
+        dim, clicks, impressions, ctr, position,
+        clicks_change, impressions_change, ctr_change, position_change, total_rows,
+        clicks_prev, impressions_prev, ctr_prev, position_prev, clicks_delta, impressions_delta,
+        first_seen, last_seen
+    FROM
+    (
+        -- window layer: compute total_rows + the sort keys (no ORDER BY here, so the window is legal)
+        SELECT
+            *,
+            multiIf(
+                {{String(sort_metric, 'clicks')}} = 'impressions', toFloat64(impressions),
+                {{String(sort_metric, 'clicks')}} = 'ctr', ctr,
+                {{String(sort_metric, 'clicks')}} = 'position', position,
+                toFloat64(clicks)
+            ) AS sort_value,
+            multiIf(
+                {{String(sort_metric, 'clicks')}} = 'impressions', impressions_change,
+                {{String(sort_metric, 'clicks')}} = 'ctr', ctr_change,
+                {{String(sort_metric, 'clicks')}} = 'position', position_change,
+                clicks_change
+            ) AS sort_change_pct,
+            {% if defined(sort_abs) %}
+            multiIf(
+                {{String(sort_metric, 'clicks')}} = 'impressions', toFloat64(impressions_delta),
+                toFloat64(clicks_delta)
+            )
+            {% else %} sort_change_pct {% end %} AS sort_change,
+            count() OVER () AS total_rows
+        FROM
+        (
+            -- delta layer: % change vs previous period (position positive = improvement)
+            SELECT
+                dim, clicks, impressions, ctr, position, first_seen, last_seen,
+                p_clicks AS clicks_prev,
+                p_impr AS impressions_prev,
+                round(p_ctr, 4) AS ctr_prev,
+                round(p_position, 2) AS position_prev,
+                toInt64(clicks) - toInt64(p_clicks) AS clicks_delta,
+                toInt64(impressions) - toInt64(p_impr) AS impressions_delta,
+                round(if(p_clicks > 0, 100 * (clicks - p_clicks) / p_clicks, NULL), 2) AS clicks_change,
+                round(if(p_impr > 0, 100 * (impressions - p_impr) / p_impr, NULL), 2) AS impressions_change,
+                round(if(p_ctr > 0, 100 * (ctr - p_ctr) / p_ctr, NULL), 2) AS ctr_change,
+                round(if(p_position > 0, 100 * (p_position - position) / p_position, NULL), 2) AS position_change
+            FROM
+            (
+                -- join layer: current + previous sums → current ctr/position + prev raw
+                SELECT
+                    dim,
+                    c.clicks_sum AS clicks,
+                    c.impr_sum AS impressions,
+                    round(if(c.impr_sum > 0, c.clicks_sum / c.impr_sum, 0), 4) AS ctr,
+                    round(if(c.impr_sum > 0, c.pos_sum / c.impr_sum, 0), 2) AS position,
+                    p.clicks_sum AS p_clicks,
+                    p.impr_sum AS p_impr,
+                    if(p.impr_sum > 0, p.clicks_sum / p.impr_sum, 0) AS p_ctr,
+                    if(p.impr_sum > 0, p.pos_sum / p.impr_sum, 0) AS p_position,
+                    -- the first and last day the row had data across both periods (YYYY-MM-DD); a side
+                    -- missing from the join reads as zero impressions, so its dates are skipped
+                    toString(if(p.impr_sum > 0, p.first_date, c.first_date)) AS first_seen,
+                    toString(if(c.impr_sum > 0, c.last_date, p.last_date)) AS last_seen
+                FROM gsc_dimension_cur c
+                {% if defined(include_lost) %} FULL OUTER JOIN {% else %} LEFT JOIN {% end %} gsc_dimension_prev p USING (dim)
+            )
+            -- metric filters on the aggregated current period (e.g. page-2 queries with reach but no clicks)
+            WHERE 1
+              {% if defined(min_position) %} AND position >= {{Float32(min_position)}} {% end %}
+              {% if defined(max_position) %} AND position <= {{Float32(max_position)}} {% end %}
+              {% if defined(min_impressions) %} AND impressions >= {{Int32(min_impressions)}} {% end %}
+              {% if defined(max_ctr) %} AND ctr <= {{Float32(max_ctr)}} {% end %}
+              {% if defined(min_clicks) %} AND clicks >= {{Int32(min_clicks)}} {% end %}
+        )
+    )
+    ORDER BY
+        {% if defined(trend) and trend == 'growing' %} sort_change DESC NULLS LAST
+        {% elif defined(trend) and trend == 'declining' %} sort_change ASC NULLS LAST
+        {% else %} sort_value {% if defined(sort_dir) and sort_dir == 'asc' %} ASC {% else %} DESC {% end %} NULLS LAST
+        {% end %}
+    LIMIT {{Int32(limit, 25)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

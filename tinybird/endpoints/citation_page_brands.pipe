@@ -1,0 +1,20 @@
+DESCRIPTION >
+    Brands mentioned inside ONE cited article (for the citation drawer's "Brands" sidebar), for one
+    workspace. Returns canonical brand_id + how it was found (link | text | branded_url); the route
+    resolves brand_id -> name/domain via Postgres. GROUP BY collapses ReplacingMergeTree duplicates.
+
+TOKEN "dashboard_read" READ
+
+NODE citation_page_brands_node
+SQL >
+    %
+    SELECT
+        brand_id,
+        max(is_primary_brand) AS is_primary_brand,
+        any(ref_source) AS ref_source
+    FROM events_citation_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND normalized_url = {{String(normalized_url, '', required=True)}}
+    GROUP BY brand_id
+
+TYPE endpoint

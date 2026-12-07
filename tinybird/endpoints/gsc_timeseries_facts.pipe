@@ -1,0 +1,64 @@
+DESCRIPTION >
+    GSC top chart — daily/weekly/monthly time-series of clicks, impressions, ctr, position computed
+    from the atomic facts, so the chart stays consistent with active query/page filters.
+    Used when ANY query/page filter is set. granularity = day|week|month.
+
+TOKEN "dashboard_read" READ
+
+NODE gsc_timeseries_facts_agg
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %}
+            toStartOfMonth(date)
+        {% elif defined(granularity) and granularity == 'week' %}
+            toStartOfWeek(date, 1)
+        {% else %}
+            date
+        {% end %} AS bucket,
+        sum(clicks) AS clicks_sum,
+        sum(impressions) AS impr_sum,
+        sum(sum_position) AS pos_sum
+    FROM gsc_facts
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_url = {{String(site_url, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' AND source_key = {{String(site_url, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' AND source_key = {{String(site_url, required=True)}}))
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(query_eq) %} AND query = {{String(query_eq)}} {% end %}
+      {% if defined(query_not_eq) %} AND query != {{String(query_not_eq)}} {% end %}
+      {% if defined(query_contains) %} AND positionCaseInsensitiveUTF8(query, {{String(query_contains)}}) > 0 {% end %}
+      {% if defined(query_not_contains) %} AND positionCaseInsensitiveUTF8(query, {{String(query_not_contains)}}) = 0 {% end %}
+      {% if defined(page_eq) %} AND page = {{String(page_eq)}} {% end %}
+      {% if defined(page_not_eq) %} AND page != {{String(page_not_eq)}} {% end %}
+      {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+      {% if defined(page_not_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_not_contains)}}) = 0 {% end %}
+      {% if defined(query_contains_any) %} AND multiSearchAnyCaseInsensitiveUTF8(query, {{Array(query_contains_any, 'String')}}) > 0 {% end %}
+      {% if defined(query_not_contains_any) %} AND multiSearchAnyCaseInsensitiveUTF8(query, {{Array(query_not_contains_any, 'String')}}) = 0 {% end %}
+      {% if defined(grp_match) %} AND (
+        {% if grp_match == 'any' %}
+          ( {% if defined(grp_contains) %} multiSearchAnyCaseInsensitiveUTF8(page, {{Array(grp_contains, 'String')}}) > 0 {% else %} 0 {% end %}
+            {% if defined(grp_equals) %} OR has({{Array(grp_equals, 'String')}}, page) {% end %} )
+        {% else %}
+          1
+          {% if defined(grp_contains) %} AND arrayAll(t -> positionCaseInsensitiveUTF8(page, t) > 0, {{Array(grp_contains, 'String')}}) {% end %}
+          {% if defined(grp_equals) %} AND has({{Array(grp_equals, 'String')}}, page) {% end %}
+          {% if defined(grp_not_contains) %} AND NOT arrayExists(t -> positionCaseInsensitiveUTF8(page, t) > 0, {{Array(grp_not_contains, 'String')}}) {% end %}
+        {% end %}
+      ) {% end %}
+    GROUP BY bucket
+
+NODE gsc_timeseries_facts_out
+SQL >
+    SELECT
+        bucket,
+        clicks_sum AS clicks,
+        impr_sum AS impressions,
+        round(if(impr_sum > 0, clicks_sum / impr_sum, 0), 4) AS ctr,
+        round(if(impr_sum > 0, pos_sum / impr_sum, 0), 2) AS position
+    FROM gsc_timeseries_facts_agg
+    ORDER BY bucket
+
+TYPE endpoint

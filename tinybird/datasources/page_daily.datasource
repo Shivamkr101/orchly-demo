@@ -1,0 +1,35 @@
+DESCRIPTION >
+    Pages's Search Console and GA4 rollup: one row per (workspace, date, host, path). Written only by
+    the page_daily_copy pipe (see it for why a scheduled rebuild and not a live rollup). AI traffic per
+    page is ai_traffic_page_daily; citations are counted live by pages.
+
+    host is the page's host without "www.", or '' for GA4, which only knows a path. A read keeps
+    host IN ('', <primary domain>) and groups by path, which is how path-only rows join the site's.
+
+    ReplacingMergeTree on the sorting key: a rebuilt row replaces the old one. Readers use FINAL,
+    scoped to one workspace and one date range.
+
+    ga_users is GA4's exact active users for the page on that day. Added up over a range it counts a
+    person who returns on another day again, so it can run slightly above GA4's own range figure; the
+    column says so where it is shown.
+
+SCHEMA >
+    `workspace_id` UUID,
+    `date` Date,
+    `host` LowCardinality(String),
+    `path` String,
+    `gsc_clicks` UInt32,
+    `gsc_impressions` UInt32,
+    `gsc_pos_sum` Float64,
+    `ga_sessions` UInt32,
+    `ga_users` UInt32,
+    `ga_engaged_sessions` UInt32,
+    `ga_views` UInt32,
+    `ga_key_events` Float64,
+    `ga_revenue` Float64,
+    `updated_at` DateTime
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "updated_at"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, date, host, path"

@@ -1,0 +1,183 @@
+/* Named animations. Every one stops under prefers-reduced-motion. */
+
+@theme {
+  --animate-spin-slow: spin 8s linear infinite;
+  /*
+   * One dot of the thinking grid (AgentMark). Each dot in the ring runs this with a delay an eighth
+   * of a beat apart, so the bright moment travels round them.
+   *
+   * linear, not eased: an eased dot speeds up and slows down inside its own turn, and eight of
+   * those in sequence read as eight separate blinks rather than one light moving. The bright window
+   * is a third of the cycle, which keeps two or three dots lit at once and gives the light a tail.
+   */
+  --animate-agent-dot: agent-dot 1.2s linear infinite;
+  /*
+   * The agent's own face while it works (AgentWorking): the whole creature hops, squashes as it
+   * lands, and tilts one way then the other. With the eyes looking about (done in JS) it reads as
+   * someone busy at work, not a spinner wearing a face.
+   */
+  --animate-agent-work: agent-work 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  --animate-site-scan: site-scan 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  --animate-site-scan-row: site-scan-row 2.6s ease-in-out infinite;
+  /* A waiting empty state: a ring breathes out from the glyph. Quiet, and it never looks busy. */
+  --animate-empty-pulse: empty-pulse 3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  /*
+   * The last words of the empty chat's headline, handing over. Two halves of one movement, never
+   * overlapping: the ending leaves upward, then the next rises into the space it left. There is one
+   * phrase on the line at every frame, which is what stops the change reading as a smear.
+   *
+   * Both travel a third of a line: far enough to read as a change, short enough not to look like a
+   * notification dropping in. Leaving is the quicker of the two and eases OUT of the way, so the
+   * eye is already back on an empty slot when the next words start to arrive.
+   */
+  --animate-opener-in: opener-in 260ms cubic-bezier(0.2, 0, 0, 1);
+  --animate-opener-out: opener-out 140ms cubic-bezier(0.4, 0, 1, 1) forwards;
+
+  @keyframes opener-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.34em);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes opener-out {
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    to {
+      opacity: 0;
+      transform: translateY(-0.34em);
+    }
+  }
+
+  @keyframes empty-pulse {
+    0% {
+      transform: scale(0.85);
+      opacity: 0;
+    }
+    25% {
+      opacity: 0.55;
+    }
+    100% {
+      transform: scale(1.75);
+      opacity: 0;
+    }
+  }
+
+  @keyframes agent-work {
+    0%,
+    100% {
+      transform: translateY(0) rotate(0deg) scale(1, 1);
+    }
+    15% {
+      transform: translateY(-3px) rotate(-8deg) scale(0.96, 1.05);
+    }
+    30% {
+      transform: translateY(0) rotate(0deg) scale(1.08, 0.9);
+    }
+    40% {
+      transform: translateY(0) rotate(0deg) scale(1, 1);
+    }
+    60% {
+      transform: translateY(-3px) rotate(8deg) scale(0.96, 1.05);
+    }
+    75% {
+      transform: translateY(0) rotate(0deg) scale(1.08, 0.9);
+    }
+    85% {
+      transform: translateY(0) rotate(0deg) scale(1, 1);
+    }
+  }
+
+  @keyframes agent-dot {
+    0% {
+      opacity: 1;
+    }
+    33%,
+    100% {
+      opacity: 0.22;
+    }
+  }
+  @keyframes site-scan {
+    0% {
+      transform: translateY(-110%);
+      opacity: 0;
+    }
+    10%,
+    85% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(410%);
+      opacity: 0;
+    }
+  }
+  @keyframes site-scan-row {
+    0%,
+    100% {
+      opacity: 0.3;
+    }
+    45% {
+      opacity: 1;
+    }
+  }
+  @keyframes agent-shimmer {
+    from {
+      background-position: 150% 50%;
+    }
+    to {
+      background-position: -50% 50%;
+    }
+  }
+}
+
+/* Shimmering text for a running step label. */
+@utility animate-agent-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--muted-foreground) 35%,
+    var(--foreground) 50%,
+    var(--muted-foreground) 65%
+  );
+  background-size: 200% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: agent-shimmer 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin-slow,
+  .animate-site-scan,
+  .animate-site-scan-row,
+  .animate-empty-pulse,
+  .animate-opener-in {
+    animation: none;
+  }
+  /*
+   * The leaving half still runs, because it is what keeps the two endings from being on screen at
+   * once; it just goes straight to invisible instead of sliding there.
+   */
+  .animate-opener-out {
+    animation: none;
+    opacity: 0;
+  }
+  /* The grid holds still and stays READABLE: every dot at one middling strength, so it reads as
+     the dot-matrix glyph it is rather than as a ring with one dot mysteriously brighter. */
+  .animate-agent-dot {
+    animation: none;
+    opacity: 0.55;
+  }
+  .animate-agent-work {
+    animation: none;
+  }
+  .animate-agent-shimmer {
+    animation: none;
+    background-image: none;
+    color: var(--muted-foreground);
+  }
+}

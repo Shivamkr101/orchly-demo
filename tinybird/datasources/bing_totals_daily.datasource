@@ -1,0 +1,23 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Bing Webmaster headline daily totals for a site. clicks/impressions come from GetRankAndTrafficStats
+    (which has no position); sum_position + pos_impressions are aggregated from GetQueryStats for the same
+    date (impression-weighted, GSC-style) so a headline position KPI is available. Bing has no
+    country/device dimension. ReplacingMergeTree(ingested_at) → idempotent full re-sync.
+    position = sum_position / pos_impressions ; ctr = clicks / impressions.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `site_url` LowCardinality(String) `json:$.site_url`,
+    `date` Date `json:$.date`,
+    `clicks` UInt32 `json:$.clicks`,
+    `impressions` UInt32 `json:$.impressions`,
+    `sum_position` Float64 `json:$.sum_position`,
+    `pos_impressions` UInt32 `json:$.pos_impressions`,
+    `ingested_at` DateTime `json:$.ingested_at`
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "ingested_at"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, site_url, date"

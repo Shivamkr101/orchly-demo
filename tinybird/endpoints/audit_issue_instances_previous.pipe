@@ -1,0 +1,18 @@
+DESCRIPTION >
+    Which URLs carried which issue last crawl, so the reconciler can mark instances new, recurring
+    or resolved. Excludes rows already marked resolved: they were the previous crawl's diff, not
+    its state.
+
+TOKEN "dashboard_read" READ
+
+NODE out
+SQL >
+    %
+    SELECT issue_id AS signature, url_hash
+    FROM audit_issue_instances
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_id = {{String(site_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND crawl_id = {{UInt64(crawl_id, 0, required=True)}}
+      AND state != 'resolved'
+
+TYPE endpoint

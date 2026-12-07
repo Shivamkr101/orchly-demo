@@ -1,0 +1,33 @@
+DESCRIPTION >
+    Which tracked prompts' AI answers cited one page, on which platforms, over the selected period,
+    for the page drawer's AI search tab. One row per prompt; the prompt's text is joined from
+    Postgres by the API. Own-site citations only.
+
+TOKEN "dashboard_read" READ
+
+NODE page_citations_out
+SQL >
+    %
+    SELECT toString(e.prompt_id) AS prompt_id,
+        count() AS citations,
+        groupUniqArray(toString(c.platform)) AS platforms,
+        round(avg(nullIf(c.position, 0)), 1) AS avg_position,
+        max(c.event_time) AS last_cited
+    FROM events_citations AS c
+    INNER JOIN (
+        SELECT execution_id, prompt_id FROM events_executions
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+          AND event_time >= toDateTime({{Date(date_from, required=True)}}) - toIntervalDay(1)
+    ) AS e ON e.execution_id = c.execution_id
+    WHERE c.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND c.execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}}) {% end %}
+      {% if defined(host) %} AND c.source_domain IN ({{String(host)}}, concat('www.', {{String(host)}})) {% end %}
+      AND c.is_primary_domain = 1
+      AND toDate(c.event_time) BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      AND ifNull(nullIf(replaceRegexpOne(replaceRegexpAll(lower(path(c.url)), '/+', '/'), '(.)/$', '\\1'), ''), '/') = {{String(path, '/', required=True)}}
+    GROUP BY prompt_id
+    ORDER BY citations DESC, last_cited DESC
+    LIMIT 200
+
+TYPE endpoint

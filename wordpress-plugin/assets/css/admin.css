@@ -1,0 +1,1259 @@
+/* Orchly admin. Mirrors the Orchly app: neutral ink scale, pink primary, 8px cards, 6px controls. */
+
+.orchly-wrap {
+	margin: 20px 20px 0 2px;
+}
+
+.orchly-app {
+	--o-fg: #1c1c1c;
+	--o-muted: #757575;
+	--o-border: #e8e8e8;
+	--o-hairline: #f0f0f0;
+	--o-subtle: #fafafa;
+	--o-soft: #f5f5f5;
+	--o-brand: #f868d5;
+	--o-brand-strong: #a82d89;
+	--o-brand-text: #c22e9c;
+	--o-radius: 8px;
+	--o-radius-sm: 6px;
+
+	max-width: 1080px;
+	background: #fff;
+	border: 1px solid var(--o-border);
+	border-radius: 12px;
+	color: var(--o-fg);
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	font-size: 13px;
+	line-height: 1.5;
+	-webkit-font-smoothing: antialiased;
+}
+
+.orchly-app *,
+.orchly-app *::before,
+.orchly-app *::after {
+	box-sizing: border-box;
+}
+
+.orchly-app a {
+	color: inherit;
+}
+
+.orchly-app code {
+	background: var(--o-soft);
+	border-radius: 4px;
+	padding: 1px 6px;
+	font-size: 12px;
+	color: var(--o-fg);
+}
+
+.orchly-app .o-muted {
+	color: var(--o-muted);
+}
+
+/* ── Icons (lucide-style strokes) */
+
+.orchly-app .o-icon {
+	width: 14px;
+	height: 14px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	flex: none;
+	vertical-align: -2px;
+}
+
+.orchly-app .o-icon--lg {
+	width: 26px;
+	height: 26px;
+	stroke-width: 1.75;
+	color: rgba(28, 28, 28, 0.7);
+}
+
+/* ── Header and tabs */
+
+.orchly-app .o-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 18px 24px;
+}
+
+.orchly-app .o-brand {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.orchly-app .o-logo {
+	border-radius: 8px;
+	display: block;
+}
+
+.orchly-app .o-title {
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.2;
+}
+
+.orchly-app .o-subtitle {
+	color: var(--o-muted);
+	font-size: 12px;
+}
+
+.orchly-app .o-header__actions {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.orchly-app .o-tabs {
+	display: flex;
+	gap: 4px;
+	padding: 0 16px;
+	border-bottom: 1px solid var(--o-border);
+	overflow-x: auto;
+}
+
+.orchly-app .o-tab {
+	display: inline-flex;
+	align-items: center;
+	height: 40px;
+	padding: 0 10px;
+	border-bottom: 2px solid transparent;
+	margin-bottom: -1px;
+	color: #575757;
+	font-weight: 500;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.orchly-app .o-tab:hover {
+	color: var(--o-fg);
+	background: var(--o-subtle);
+}
+
+.orchly-app .o-tab:focus {
+	box-shadow: none;
+	outline: 2px solid var(--o-fg);
+	outline-offset: -2px;
+}
+
+.orchly-app .o-tab.is-active {
+	color: var(--o-brand-text);
+	border-bottom-color: var(--o-brand);
+	background: transparent;
+}
+
+.orchly-app .o-body {
+	padding: 24px;
+}
+
+/* ── Buttons */
+
+.orchly-app .o-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	height: 36px;
+	padding: 0 16px;
+	border: 1px solid transparent;
+	border-radius: var(--o-radius-sm);
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1;
+	white-space: nowrap;
+	text-decoration: none;
+	cursor: pointer;
+	transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.orchly-app .o-btn:focus-visible {
+	outline: 2px solid var(--o-fg);
+	outline-offset: 2px;
+}
+
+.orchly-app .o-btn[disabled] {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.orchly-app .o-btn--sm {
+	height: 32px;
+	padding: 0 12px;
+	font-size: 12px;
+}
+
+.orchly-app .o-btn--primary {
+	background: var(--o-brand);
+	border-color: rgba(248, 104, 213, 0.3);
+	color: #fff;
+	box-shadow: 0 1px 2px rgba(16, 24, 40, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.orchly-app .o-btn--primary:hover,
+.orchly-app .o-btn--primary:focus {
+	background: var(--o-brand-strong);
+	color: #fff;
+}
+
+.orchly-app .o-btn--primary:active {
+	box-shadow: inset 0 1px 2px rgba(16, 24, 40, 0.25);
+}
+
+.orchly-app .o-btn--outline {
+	background: #fff;
+	border-color: var(--o-border);
+	color: var(--o-fg);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.orchly-app .o-btn--outline:hover {
+	background: var(--o-soft);
+	color: var(--o-fg);
+}
+
+.orchly-app .o-btn--ghost {
+	background: transparent;
+	color: var(--o-fg);
+}
+
+.orchly-app .o-btn--ghost:hover {
+	background: var(--o-soft);
+}
+
+.orchly-app .o-btn--danger {
+	background: #fff;
+	border-color: #fda4af;
+	color: #be123c;
+}
+
+.orchly-app .o-btn--danger:hover {
+	background: #fff1f2;
+	color: #be123c;
+}
+
+.orchly-app .o-link {
+	color: var(--o-fg);
+	font-weight: 500;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	text-decoration-color: var(--o-border);
+}
+
+.orchly-app .o-link:hover {
+	text-decoration-color: currentColor;
+}
+
+/* ── Inputs */
+
+.orchly-app .o-input {
+	height: 36px;
+	width: 100%;
+	max-width: 100%;
+	margin: 0;
+	padding: 0 12px;
+	border: 1px solid var(--o-border);
+	border-radius: var(--o-radius-sm);
+	background: #fff;
+	color: var(--o-fg);
+	font-size: 13px;
+	box-shadow: none;
+}
+
+.orchly-app .o-input::placeholder {
+	color: #a6a6a6;
+}
+
+.orchly-app .o-input:focus {
+	border-color: var(--o-fg);
+	box-shadow: 0 0 0 1px var(--o-fg);
+	outline: none;
+}
+
+.orchly-app .o-input--mono {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 12px;
+}
+
+.orchly-app .o-select {
+	width: auto;
+	min-width: 160px;
+	padding-right: 28px;
+	line-height: 34px;
+}
+
+.orchly-app .o-key-form {
+	display: flex;
+	gap: 8px;
+	max-width: 520px;
+}
+
+/* ── Chips, dots */
+
+.orchly-app .o-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 8px;
+	border-radius: 4px;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 18px;
+	white-space: nowrap;
+}
+
+.orchly-app .o-chip--green { background: #ecfdf5; color: #047857; }
+.orchly-app .o-chip--amber { background: #fffbeb; color: #b45309; }
+.orchly-app .o-chip--rose { background: #fff1f2; color: #be123c; }
+.orchly-app .o-chip--slate { background: #f1f5f9; color: #475569; }
+.orchly-app .o-chip--brand { background: rgba(248, 104, 213, 0.08); color: var(--o-brand-text); }
+
+.orchly-app .o-chip--outline {
+	border: 1px solid var(--o-border);
+	background: #fff;
+	color: var(--o-fg);
+	padding: 3px 8px;
+}
+
+.orchly-app .o-chip__count {
+	color: var(--o-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.orchly-app .o-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 12px;
+}
+
+.orchly-app .o-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: currentColor;
+	flex: none;
+}
+
+.orchly-app .o-dot--green { color: #10b981; }
+.orchly-app .o-dot--amber { color: #f59e0b; }
+
+/* ── Callouts */
+
+.orchly-app .o-callout {
+	margin: 0 0 16px;
+	padding: 10px 12px;
+	border: 1px solid;
+	border-radius: var(--o-radius);
+	font-size: 13px;
+}
+
+.orchly-app .o-callout a {
+	font-weight: 500;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.orchly-app .o-callout--green { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+.orchly-app .o-callout--amber { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.orchly-app .o-callout--rose { background: #fff1f2; border-color: #fecdd3; color: #9f1239; }
+.orchly-app .o-callout--slate { background: var(--o-subtle); border-color: var(--o-border); color: #454545; }
+
+/* ── Sections */
+
+.orchly-app .o-section {
+	margin-top: 28px;
+}
+
+.orchly-app .o-section:first-child {
+	margin-top: 0;
+}
+
+.orchly-app .o-section__head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+	margin-bottom: 12px;
+}
+
+.orchly-app .o-h2 {
+	margin: 0;
+	padding: 0;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.4;
+	color: var(--o-fg);
+}
+
+.orchly-app .o-hint {
+	margin: 2px 0 0;
+	color: var(--o-muted);
+	font-size: 12px;
+}
+
+.orchly-app .o-actions {
+	margin-top: 20px;
+}
+
+/* ── Summary bar */
+
+.orchly-app .o-summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 16px;
+	padding: 10px 12px;
+	border: 1px solid var(--o-border);
+	border-radius: var(--o-radius);
+	background: var(--o-subtle);
+}
+
+.orchly-app .o-summary__main {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+.orchly-app .o-summary__title {
+	font-size: 13px;
+}
+
+.orchly-app .o-summary__meta {
+	color: var(--o-muted);
+	font-size: 12px;
+}
+
+/* ── Stats */
+
+.orchly-app .o-stats {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 12px;
+}
+
+.orchly-app .o-stat {
+	padding: 14px 16px;
+	border: 1px solid var(--o-border);
+	border-radius: var(--o-radius);
+}
+
+.orchly-app .o-stat__label {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	color: #575757;
+	font-size: 14px;
+	font-weight: 500;
+}
+
+/* Info icon with a tooltip, shown on hover and on keyboard focus. */
+.orchly-app .o-info {
+	position: relative;
+	display: inline-flex;
+	color: #a6a6a6;
+	cursor: help;
+}
+
+.orchly-app .o-info:hover,
+.orchly-app .o-info:focus {
+	color: var(--o-fg);
+	outline: none;
+}
+
+.orchly-app .o-info::after {
+	content: attr(data-tip);
+	position: absolute;
+	bottom: calc(100% + 8px);
+	left: -8px;
+	z-index: 10;
+	width: max-content;
+	max-width: 260px;
+	padding: 7px 9px;
+	border-radius: var(--o-radius-sm);
+	background: var(--o-fg);
+	color: #fff;
+	font-size: 12px;
+	font-weight: 400;
+	line-height: 1.45;
+	white-space: normal;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.15s;
+}
+
+.orchly-app .o-info:hover::after,
+.orchly-app .o-info:focus-visible::after {
+	opacity: 1;
+}
+
+.orchly-app .o-stat__value {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 4px;
+	font-size: 22px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.01em;
+}
+
+.orchly-app .o-stat__sub {
+	margin-top: 2px;
+	color: var(--o-muted);
+	font-size: 12px;
+}
+
+.orchly-app .o-stats__note {
+	margin: 10px 0 0;
+	font-size: 12px;
+}
+
+/* ── AI traffic: platform cards and the daily chart, laid out like the app's AI Traffic page */
+
+.orchly-app .o-platforms {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+	gap: 12px;
+}
+
+.orchly-app .o-platform {
+	padding: 12px 14px;
+	border: 1px solid var(--o-border);
+	border-radius: var(--o-radius);
+}
+
+.orchly-app .o-platform.is-all {
+	background: var(--o-subtle);
+}
+
+.orchly-app .o-platform.is-skeleton {
+	min-height: 104px;
+	border-color: var(--o-hairline);
+	background: linear-gradient(90deg, var(--o-soft) 25%, var(--o-hairline) 50%, var(--o-soft) 75%);
+	background-size: 200% 100%;
+	animation: o-shimmer 1.2s ease-in-out infinite;
+}
+
+.orchly-app .o-platform__head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 8px;
+	min-width: 0;
+}
+
+.orchly-app .o-platform__logo,
+.orchly-app .o-platform__mark {
+	width: 18px;
+	height: 18px;
+	flex: none;
+	border-radius: 4px;
+}
+
+.orchly-app .o-platform__logo {
+	object-fit: contain;
+}
+
+.orchly-app .o-platform__mark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--o-soft);
+	color: #575757;
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.orchly-app .o-platform__name {
+	overflow: hidden;
+	font-size: 14px;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.orchly-app .o-platform__sub {
+	color: var(--o-muted);
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.orchly-app .o-platform__row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 3px 0;
+}
+
+.orchly-app .o-platform__label {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	color: #575757;
+	font-size: 14px;
+}
+
+.orchly-app .o-platform__value {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.orchly-app .o-platform__number {
+	font-size: 18px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.orchly-app .o-chart {
+	margin-top: 12px;
+	padding: 12px 16px 8px;
+	border: 1px solid var(--o-border);
+	border-radius: var(--o-radius);
+}
+
+.orchly-app .o-chart__legend {
+	display: flex;
+	justify-content: flex-end;
+	gap: 14px;
+	color: #575757;
+	font-size: 12px;
+}
+
+.orchly-app .o-chart__key {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.orchly-app .o-chart__swatch {
+	width: 10px;
+	height: 10px;
+	border-radius: 3px;
+}
+
+.orchly-app .o-chart__swatch--bot { background: var(--o-brand); }
+.orchly-app .o-chart__swatch--human { background: #a3a3a3; }
+
+.orchly-app .o-chart__canvas {
+	position: relative;
+	margin-top: 6px;
+}
+
+.orchly-app .o-chart__canvas svg {
+	display: block;
+	width: 100%;
+	height: 200px;
+}
+
+.orchly-app .o-chart__grid {
+	stroke: var(--o-hairline);
+	stroke-dasharray: 3 3;
+}
+
+.orchly-app .o-chart__axis {
+	fill: var(--o-muted);
+	font-size: 11px;
+}
+
+.orchly-app .o-chart__line {
+	fill: none;
+	stroke-width: 2;
+	stroke-linejoin: round;
+}
+
+.orchly-app .o-chart__area { stroke: none; }
+.orchly-app .o-chart__bot.o-chart__line { stroke: var(--o-brand); }
+.orchly-app .o-chart__bot.o-chart__area { fill: rgba(248, 104, 213, 0.14); }
+.orchly-app .o-chart__human.o-chart__line { stroke: #a3a3a3; }
+.orchly-app .o-chart__human.o-chart__area { fill: rgba(163, 163, 163, 0.12); }
+
+.orchly-app .o-chart__cursor {
+	stroke: #d4d4d4;
+}
+
+.orchly-app .o-chart__empty {
+	position: absolute;
+	inset: 0 0 24px 36px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--o-muted);
+	font-size: 12px;
+	pointer-events: none;
+}
+
+.orchly-app .o-chart__tip {
+	position: absolute;
+	z-index: 10;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 7px 9px;
+	border-radius: var(--o-radius-sm);
+	background: var(--o-fg);
+	color: #fff;
+	font-size: 12px;
+	white-space: nowrap;
+	pointer-events: none;
+	transform: translate(-50%, calc(-100% - 10px));
+}
+
+.orchly-app .o-chart__tip-bot::before,
+.orchly-app .o-chart__tip-human::before {
+	content: "";
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin-right: 6px;
+	border-radius: 2px;
+	background: var(--o-brand);
+}
+
+.orchly-app .o-chart__tip-human::before {
+	background: #a3a3a3;
+}
+
+@keyframes o-shimmer {
+	from { background-position: 200% 0; }
+	to { background-position: -200% 0; }
+}
+
+/* Elements with display set in this file would otherwise ignore the hidden attribute. */
+.orchly-app [hidden] {
+	display: none !important;
+}
+
+/* ── Capability list */
+
+.orchly-app .o-caps {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border: 1px solid var(--o-border);
+	border-radius: var(--o-radius);
+}
+
+.orchly-app .o-cap {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 0;
+	padding: 10px 14px;
+	border-top: 1px solid var(--o-hairline);
+}
+
+.orchly-app .o-cap:first-child {
+	border-top: 0;
+}
+
+.orchly-app .o-cap .o-icon {
+	color: #10b981;
+}
+
+.orchly-app .o-cap.is-off {
+	color: var(--o-muted);
+}
+
+.orchly-app .o-cap.is-off .o-icon {
+	color: #a6a6a6;
+}
+
+/* ── Tables */
+
+.orchly-app .o-table-wrap {
+	overflow-x: auto;
+	border: 1px solid var(--o-border);
+	border-radius: var(--o-radius);
+}
+
+.orchly-app .o-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+}
+
+.orchly-app .o-table th {
+	height: 38px;
+	padding: 0 14px;
+	border-bottom: 1px solid var(--o-border);
+	color: var(--o-muted);
+	font-size: 12px;
+	font-weight: 500;
+	text-align: left;
+	white-space: nowrap;
+}
+
+.orchly-app .o-table td {
+	padding: 10px 14px;
+	border-top: 1px solid var(--o-hairline);
+	vertical-align: middle;
+}
+
+.orchly-app .o-table tbody tr:first-child td {
+	border-top: 0;
+}
+
+.orchly-app .o-table tbody tr:hover td {
+	background: rgba(250, 250, 250, 0.7);
+}
+
+.orchly-app .o-table__where {
+	max-width: 240px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.orchly-app .o-table__where a {
+	text-decoration: none;
+	font-weight: 500;
+}
+
+.orchly-app .o-table__where a:hover {
+	text-decoration: underline;
+}
+
+.orchly-app .o-table__diff {
+	min-width: 260px;
+}
+
+.orchly-app .o-diff__before {
+	color: var(--o-muted);
+	text-decoration: line-through;
+	text-decoration-color: #d6d6d6;
+}
+
+.orchly-app .o-diff__arrow {
+	margin: 0 6px;
+	color: #a6a6a6;
+}
+
+.orchly-app .o-table__when {
+	color: var(--o-muted);
+	white-space: nowrap;
+}
+
+.orchly-app .o-table__when .o-muted {
+	display: block;
+	font-size: 11px;
+}
+
+.orchly-app .o-table__actions {
+	width: 1%;
+	text-align: right;
+	white-space: nowrap;
+}
+
+.orchly-app .o-table__actions form {
+	margin: 0;
+}
+
+.orchly-app tr.is-undone td:not(.o-table__actions) {
+	opacity: 0.55;
+}
+
+/* ── Filters, pagination */
+
+/* The app's segmented control: a grey track with the active option lifted out in white. */
+.orchly-app .o-filters {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	max-width: 100%;
+	margin-bottom: 12px;
+	padding: 4px;
+	border-radius: var(--o-radius);
+	background: #f3f4f6;
+	overflow-x: auto;
+}
+
+.orchly-app .o-filter {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 28px;
+	padding: 0 10px;
+	border-radius: var(--o-radius-sm);
+	color: #4b5563;
+	font-size: 13px;
+	font-weight: 500;
+	text-decoration: none;
+	white-space: nowrap;
+	transition: color 0.15s, background-color 0.15s, box-shadow 0.15s;
+}
+
+.orchly-app .o-filter:hover {
+	color: #111827;
+}
+
+.orchly-app .o-filter:focus {
+	box-shadow: none;
+	outline: 2px solid var(--o-fg);
+	outline-offset: -2px;
+}
+
+.orchly-app .o-filter.is-active {
+	background: #fff;
+	color: #111827;
+	box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+}
+
+.orchly-app .o-pagination {
+	display: flex;
+	gap: 4px;
+	margin-top: 14px;
+}
+
+.orchly-app .o-pagination .page-numbers {
+	padding: 4px 10px;
+	border: 1px solid var(--o-border);
+	border-radius: var(--o-radius-sm);
+	text-decoration: none;
+}
+
+.orchly-app .o-pagination .page-numbers.current {
+	background: var(--o-fg);
+	border-color: var(--o-fg);
+	color: #fff;
+}
+
+/* ── Settings rows, toggles, details */
+
+.orchly-app .o-row {
+	display: grid;
+	grid-template-columns: 160px minmax(0, 1fr);
+	align-items: center;
+	gap: 16px;
+	padding: 12px 0;
+	border-top: 1px solid var(--o-hairline);
+}
+
+.orchly-app .o-row:first-of-type {
+	border-top: 0;
+}
+
+.orchly-app .o-row__label {
+	color: var(--o-muted);
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.orchly-app .o-row__value--inline {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.orchly-app .o-row__value--inline form {
+	margin: 0;
+}
+
+.orchly-app .o-key {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.orchly-app .o-toggle {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 24px;
+	padding: 12px 14px;
+	border: 1px solid var(--o-border);
+	border-radius: var(--o-radius);
+	cursor: pointer;
+}
+
+.orchly-app .o-toggle + .o-toggle {
+	margin-top: 8px;
+}
+
+.orchly-app .o-toggle__title {
+	display: block;
+	font-weight: 500;
+}
+
+.orchly-app .o-toggle__hint {
+	display: block;
+	margin-top: 1px;
+	color: var(--o-muted);
+	font-size: 12px;
+}
+
+.orchly-app .o-switch {
+	position: relative;
+	display: inline-block;
+	width: 36px;
+	height: 20px;
+	flex: none;
+}
+
+.orchly-app .o-switch input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+	z-index: 1;
+}
+
+.orchly-app .o-switch__track {
+	position: absolute;
+	inset: 0;
+	border-radius: 999px;
+	background: #e8e8e8;
+	transition: background-color 0.15s;
+}
+
+.orchly-app .o-switch__track::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+	transition: transform 0.15s;
+}
+
+.orchly-app .o-switch input:checked + .o-switch__track {
+	background: var(--o-brand);
+}
+
+.orchly-app .o-switch input:checked + .o-switch__track::after {
+	transform: translateX(16px);
+}
+
+.orchly-app .o-switch input:focus-visible + .o-switch__track {
+	outline: 2px solid var(--o-fg);
+	outline-offset: 2px;
+}
+
+.orchly-app .o-details {
+	display: grid;
+	grid-template-columns: 160px minmax(0, 1fr);
+	gap: 8px 16px;
+	margin: 0;
+}
+
+.orchly-app .o-details dt {
+	color: var(--o-muted);
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.orchly-app .o-details dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+/* ── Empty state, with the app's faded grid */
+
+.orchly-app .o-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	padding: 48px 16px 40px;
+	text-align: center;
+}
+
+.orchly-app .o-empty--compact {
+	padding: 24px 16px;
+}
+
+.orchly-app .o-empty__art {
+	position: relative;
+	width: 240px;
+	height: 96px;
+	margin-bottom: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.orchly-app .o-empty--compact .o-empty__art {
+	height: 72px;
+}
+
+.orchly-app .o-empty__grid {
+	position: absolute;
+	inset: 0;
+	background-image:
+		linear-gradient(to right, rgba(0, 0, 0, 0.11) 1px, transparent 1px),
+		linear-gradient(to bottom, rgba(0, 0, 0, 0.11) 1px, transparent 1px);
+	background-size: 30px 30px;
+	-webkit-mask-image: radial-gradient(circle at center, #000 0%, transparent 72%);
+	mask-image: radial-gradient(circle at center, #000 0%, transparent 72%);
+}
+
+.orchly-app .o-empty__tile {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 56px;
+	height: 56px;
+	border: 1px solid rgba(232, 232, 232, 0.6);
+	border-radius: 12px;
+	background: #fff;
+}
+
+.orchly-app .o-empty__tile img {
+	border-radius: 6px;
+}
+
+.orchly-app .o-empty__title {
+	margin: 0;
+	padding: 0;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.4;
+	color: var(--o-fg);
+}
+
+.orchly-app .o-empty--compact .o-empty__title {
+	font-size: 14px;
+}
+
+.orchly-app .o-empty__text {
+	max-width: 380px;
+	margin: 4px 0 0;
+	color: var(--o-muted);
+	font-size: 13px;
+}
+
+.orchly-app .o-empty__callout {
+	margin: 16px 0 0;
+	max-width: 520px;
+	text-align: left;
+}
+
+.orchly-app .o-empty__form {
+	width: 100%;
+	max-width: 520px;
+	margin-top: 20px;
+}
+
+.orchly-app .o-steps {
+	max-width: 520px;
+	margin: 20px 0 0;
+	padding: 0;
+	counter-reset: o-step;
+	list-style: none;
+	text-align: left;
+	color: var(--o-muted);
+	font-size: 12px;
+}
+
+.orchly-app .o-steps li {
+	position: relative;
+	margin: 0 0 6px;
+	padding-left: 26px;
+	counter-increment: o-step;
+}
+
+.orchly-app .o-steps li::before {
+	content: counter(o-step);
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: var(--o-soft);
+	color: var(--o-fg);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 18px;
+	text-align: center;
+}
+
+/* ── Narrow screens */
+
+@media (max-width: 782px) {
+	.orchly-wrap {
+		margin: 10px 10px 0 0;
+	}
+
+	.orchly-app .o-header,
+	.orchly-app .o-summary {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+
+	.orchly-app .o-body {
+		padding: 16px;
+	}
+
+	.orchly-app .o-stats {
+		grid-template-columns: 1fr;
+	}
+
+	.orchly-app .o-row,
+	.orchly-app .o-details {
+		grid-template-columns: 1fr;
+		gap: 6px;
+	}
+
+	.orchly-app .o-key-form {
+		flex-direction: column;
+	}
+
+	/* Tables become one card per row: a four-column diff does not fit a phone, and a table inside
+	   WordPress admin's layout widens the page instead of scrolling inside its wrapper. */
+	.orchly-app .o-table-wrap {
+		overflow: visible;
+	}
+
+	.orchly-app .o-table,
+	.orchly-app .o-table tbody,
+	.orchly-app .o-table tr,
+	.orchly-app .o-table td {
+		display: block;
+		width: 100%;
+	}
+
+	.orchly-app .o-table thead {
+		display: none;
+	}
+
+	.orchly-app .o-table tr {
+		padding: 10px 14px;
+		border-top: 1px solid var(--o-hairline);
+	}
+
+	.orchly-app .o-table tbody tr:first-child {
+		border-top: 0;
+	}
+
+	.orchly-app .o-table td,
+	.orchly-app .o-table tbody tr:first-child td {
+		padding: 3px 0;
+		border-top: 0;
+	}
+
+	.orchly-app .o-table__where,
+	.orchly-app .o-table__diff {
+		max-width: none;
+		min-width: 0;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+
+	.orchly-app .o-table__actions {
+		width: auto;
+		text-align: left;
+	}
+}

@@ -1,0 +1,38 @@
+DESCRIPTION >
+    The crawl breakdown donut: every fetched URL sorted into the one reason it does or does not
+    reach an answer engine.
+
+    The buckets are ordered and a URL lands in the FIRST one it matches, so they sum to the crawl
+    exactly. Overlapping buckets ("noindex" and "thin" both counting one URL) is how a breakdown
+    ends up totalling more than the crawl, and a donut that does not sum to its own centre number
+    is worse than no donut.
+
+    "Rendered-only" is the bucket this product exists for: the page has content after JavaScript
+    runs and almost nothing before, so Google renders it and most AI crawlers see a blank.
+
+TOKEN "dashboard_read" READ
+
+NODE out
+SQL >
+    %
+    SELECT bucket, count() AS urls
+    FROM (
+      SELECT multiIf(
+        status_code >= 500, 'Server error',
+        status_code >= 400, 'Not found',
+        status_code >= 300, 'Redirect',
+        NOT content_type LIKE '%html%', 'Not a page',
+        indexable = 0, 'Excluded by you',
+        raw_word_count < 50 AND rendered_word_count >= 50, 'Rendered-only',
+        raw_word_count < 50, 'Thin',
+        'Indexable page'
+      ) AS bucket
+      FROM audit_url_snapshots
+      WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+        AND site_id = {{String(site_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+        AND crawl_id = {{UInt64(crawl_id, 0, required=True)}}
+    )
+    GROUP BY bucket
+    ORDER BY urls DESC
+
+TYPE endpoint

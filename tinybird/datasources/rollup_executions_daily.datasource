@@ -1,0 +1,20 @@
+DESCRIPTION >
+    Daily execution rollup (brand-agnostic). Powers "runs" KPIs and the denominators for
+    share-of-voice / coverage. Maintained incrementally by mv_executions_daily.
+
+SCHEMA >
+    `workspace_id` UUID,
+    `platform` LowCardinality(String),
+    `topic_id` UUID,
+    `country` LowCardinality(String),
+    `day` Date,
+    `executions` AggregateFunction(uniq, UUID),
+    `runs` AggregateFunction(count),
+    `completed` AggregateFunction(sum, UInt8),
+    `total_cost` AggregateFunction(sum, Float32),
+    `avg_duration` AggregateFunction(avg, UInt32),
+    `total_brand_mentions` AggregateFunction(sum, UInt32)
+
+ENGINE "AggregatingMergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(day)"
+ENGINE_SORTING_KEY "workspace_id, platform, topic_id, country, day"

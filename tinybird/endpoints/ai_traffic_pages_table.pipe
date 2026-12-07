@@ -1,0 +1,86 @@
+DESCRIPTION >
+    The AI Traffic > Pages table, paginated in ClickHouse: one row per page_path with visits split
+    into the six kinds of visitor (AI citation, AI agent, AI indexing, AI training, search indexing,
+    human referral) plus the total, each with its previous-period count, sorted, searched and paged
+    here so a site with thousands of crawled pages is never cut off, rather than capped at a top N
+    and sorted in the browser.
+
+    One scan of prev_date_from .. date_to and one GROUP BY with countIf per period, rather than a
+    GROUP BY per period joined together. A page is listed when it has visits in the current period.
+    total_rows is the count of matching pages, computed
+    after aggregation (a few thousand rows at most), so it costs nothing extra.
+
+    sort: path | ai_citation | ai_agent | ai_indexing | ai_training | search_indexing | human_referral
+    | total (default); sort_dir: asc | desc (default). Not `dir`: Tinybird rejects a parameter named
+    after a Python built-in. Ties break on path so pages never repeat across page boundaries.
+    search: case-insensitive substring of the path.
+
+    The category is botCategorySql() in src/lib/ai-traffic/patterns.ts, pasted verbatim; a test fails
+    if they drift.
+
+TOKEN "dashboard_read" READ
+
+NODE ai_traffic_pages_table_scoped
+SQL >
+    %
+    SELECT
+        page_path AS path,
+        toDate(visited_at) BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}} AS cur,
+        toDate(visited_at) BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}} AS prev,
+        multiIf(
+            visitor_type = 'human', 'Human Visit',
+            endsWith(bot_name, ' Prefetch') OR bot_name IN ('ChatGPT-User', 'Claude-User', 'Claude-Web', 'Perplexity-User', 'Gemini-Deep-Research', 'Google-NotebookLM', 'DuckAssistBot', 'Amazon-User', 'Meta-ExternalFetcher', 'MistralAI-User'), 'AI Citation',
+            bot_name IN ('OAI-Operator', 'Claude Code', 'GoogleAgent-Mariner', 'Google-Agent', 'AmazonBuyForMe', 'Codex'), 'AI Agent',
+            bot_name IN ('OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'Google-CloudVertexBot', 'Amazon-SearchBot', 'YouBot', 'Meta-WebIndexer', 'GrokBot'), 'AI Indexing',
+            bot_name IN ('GPTBot', 'ClaudeBot', 'Anthropic-AI', 'Google-Extended', 'Bytespider', 'CCBot', 'Amazonbot', 'Cohere-AI', 'Meta-ExternalAgent', 'xAI-Bot', 'MistralBot', 'Together-Bot', 'Webzio-Extended', 'AI21Bot'), 'AI Training',
+            bot_name IN ('GoogleOther', 'Storebot-Google', 'Googlebot-Image', 'Googlebot-Video', 'Googlebot-News', 'Googlebot', 'Bingbot', 'DuckDuckBot', 'YandexBot', 'Applebot', 'Baiduspider', 'PetalBot', 'Yahoo Slurp'), 'Search Indexing',
+            'Other') AS category
+    FROM ai_traffic_events
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND bot_verification != 'spoofed'
+      AND toDate(visited_at) BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(platform) %} AND bot_platform = {{String(platform)}} {% end %}
+      {% if defined(search) %} AND positionCaseInsensitiveUTF8(page_path, {{String(search)}}) > 0 {% end %}
+
+NODE ai_traffic_pages_table_agg
+SQL >
+    SELECT
+        path,
+        countIf(cur AND category = 'AI Citation') AS ai_citation,
+        countIf(cur AND category = 'AI Agent') AS ai_agent,
+        countIf(cur AND category = 'AI Training') AS ai_training,
+        countIf(cur AND category = 'AI Indexing') AS ai_indexing,
+        countIf(cur AND category = 'Search Indexing') AS search_indexing,
+        countIf(cur AND category = 'Human Visit') AS human_referral,
+        countIf(cur) AS total,
+        countIf(prev AND category = 'AI Citation') AS p_ai_citation,
+        countIf(prev AND category = 'AI Agent') AS p_ai_agent,
+        countIf(prev AND category = 'AI Training') AS p_ai_training,
+        countIf(prev AND category = 'AI Indexing') AS p_ai_indexing,
+        countIf(prev AND category = 'Search Indexing') AS p_search_indexing,
+        countIf(prev AND category = 'Human Visit') AS p_human_referral,
+        countIf(prev) AS p_total
+    FROM ai_traffic_pages_table_scoped
+    GROUP BY path
+    HAVING total > 0
+
+NODE ai_traffic_pages_table_out
+SQL >
+    %
+    SELECT *, count() OVER () AS total_rows
+    FROM ai_traffic_pages_table_agg
+    ORDER BY
+        {% if defined(sort) and sort == 'path' %} path
+        {% elif defined(sort) and sort == 'ai_citation' %} ai_citation
+        {% elif defined(sort) and sort == 'ai_agent' %} ai_agent
+        {% elif defined(sort) and sort == 'ai_indexing' %} ai_indexing
+        {% elif defined(sort) and sort == 'ai_training' %} ai_training
+        {% elif defined(sort) and sort == 'search_indexing' %} search_indexing
+        {% elif defined(sort) and sort == 'human_referral' %} human_referral
+        {% else %} total {% end %}
+        {% if defined(sort_dir) and sort_dir == 'asc' %} ASC {% else %} DESC {% end %},
+        path ASC
+    LIMIT {{Int32(limit, 25)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

@@ -1,0 +1,688 @@
+/*
+ * Design tokens. The only place a colour, type size, radius or shadow is defined.
+ *
+ * Values are measured from ElevenLabs (docs/platform/ui-conventions.md); hairline
+ * colours and the tone palette come from Attio (attio-reference.md). Names follow shadcn's
+ * conventions (background, foreground, muted, accent, border, input, ring, primary...) so shadcn
+ * components work unmodified, plus a few extras shadcn does not have.
+ *
+ * Black carries the UI: the primary sidebar, checked and on states, the focus ring, active tabs.
+ * Primary buttons are brand pink in the raised (glassy) material, defined once in styles/brand.css.
+ * Blue (interactive) is kept for links, unread dots and progress only.
+ *
+ * Fills on a surface are alpha black, never a grey hex, so they read the same on white, on the
+ * sidebar and inside a popover.
+ *
+ * Light mode only.
+ */
+
+:root {
+  /*
+   * Font weights: the ONLY place a weight number is written. Everything else (Tailwind's
+   * font-normal / font-medium / font-semibold / font-bold, font-ui, the weight baked into each text
+   * size, the editor, chart labels) reads these four. Change one here and it changes app-wide.
+   */
+  --weight-body: 400; /* paragraphs, cells, descriptions, inputs, chat */
+  --weight-ui: 450; /* nav rows, menu items, tabs, table headers, badges */
+  --weight-emphasis: 500; /* buttons, panel titles, inline emphasis (font-medium) */
+  --weight-heading: 600; /* headings, strong emphasis (font-semibold, font-bold) */
+
+  /* Text */
+  --foreground: #0f0f10;
+  --foreground-secondary: rgb(0 0 0 / 0.53); /* inactive nav and tabs, labels, descriptions */
+  --foreground-tertiary: rgb(0 0 0 / 0.53); /* icon and ghost buttons (same as secondary) */
+  --muted-foreground: rgb(0 0 0 / 0.44); /* placeholders, captions, counts, chevrons */
+
+  /* Surfaces */
+  --background: #ffffff;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: #ffffff; /* drawn at 90% with a blur, see menu-styles */
+  --popover-foreground: var(--foreground);
+  --subtle: #fafafa; /* sidebar, page wells, code blocks */
+  --muted: rgb(0 0 0 / 0.02); /* callouts, icon tiles, read-only fields, menu header band */
+  --track: #ededed; /* progress tracks */
+  --accent: rgb(0 0 0 / 0.043); /* highlighted menu item and option */
+  --accent-foreground: var(--foreground);
+  --hover: rgb(0 0 0 / 0.012); /* row and secondary button hover, a step lighter than --active */
+  /* The chosen item on a page (a selected row, stat or thread): the sidebar's own grey. */
+  --active: var(--subtle);
+  /* Solid, not a tint, so it reads the same on the sidebar and on white. */
+  --selected: #efefef; /* sidebar active nav, open trigger, ghost hover, segment track, count badges */
+  --pressed: rgb(0 0 0 / 0.1); /* ghost pressed, open icon button */
+  --inverse: #0f0f10; /* tooltips, context menus, active filter chips */
+  --inverse-foreground: #ffffff;
+  --scrim: rgb(0 0 0 / 0.2); /* behind dialogs and drawers: a flat dim, never a blur */
+
+  /* Actions */
+  --primary: #0f0f10;
+  --primary-hover: #454545;
+  --primary-pressed: #5c5c5c;
+  --primary-foreground: #ffffff;
+  --secondary: #ffffff;
+  --secondary-foreground: var(--foreground);
+  --destructive: #eb3b3b;
+  --destructive-hover: var(--red-700);
+  --destructive-foreground: #ffffff;
+
+  /*
+   * Brand. The logo's pink and the marketing blue. Pink is the primary button (styles/brand.css,
+   * the raised material) and a handful of brand moments (New badges, the logo), never state. The pink-to-blue gradient and the
+   * sweep background built from these live in styles/brand.css.
+   */
+  --brand: #f74ecd;
+  --brand-blue: #4a6ef5;
+
+  /*
+   * How much of the brand ramp is pink before it starts turning. THE one knob for the balance:
+   * raise it for more pink, lower it for more blue. Both shapes below read it, so a change here
+   * moves every gradient in the product at once, text and edges alike.
+   *
+   * An even ramp put its midpoint, which is already violet, halfway across a short label, so
+   * "Orchly AI" read as a blue word with a pink corner rather than as the brand's pink resolving
+   * into blue. Holding the pink first means the blue still arrives, and still arrives properly
+   * blue, but as the end of the phrase rather than most of it.
+   */
+  --brand-turn: 45%;
+
+  /* Left to right: text, a fill, a bar. */
+  --gradient-brand: linear-gradient(90deg, var(--brand) 0%, var(--brand) var(--brand-turn), var(--brand-blue) 100%);
+
+  /*
+   * Round an edge, and the same balance made symmetric so it can be spun.
+   *
+   * A ring has to come back to where it started or the seam shows as a hard line travelling the
+   * border, so the blue sits opposite the start and the pink holds for HALF the turn either side of
+   * it. --brand-angle is registered and animated per element (styles/brand.css); it resolves
+   * against whichever element wears this, which is what lets one definition serve every ring.
+   */
+  --gradient-brand-ring: conic-gradient(
+    from var(--brand-angle),
+    var(--brand) 0%,
+    var(--brand) calc(var(--brand-turn) / 2),
+    var(--brand-blue) 50%,
+    var(--brand) calc(100% - var(--brand-turn) / 2),
+    var(--brand) 100%
+  );
+
+  /* Links, unread dots, progress */
+  --interactive: #266df0;
+  --interactive-hover: #215bc4;
+  --interactive-subtle: #e5eeff;
+  --ring: var(--foreground); /* focus: black ring, 2px gap (see base.css) */
+
+  /* Lines */
+  --border: #eeeff1; /* every hairline */
+  --border-strong: #e6e7ea; /* chips, chart grid, icon tiles */
+  --input: rgb(0 0 0 / 0.06); /* input, button, card and kbd rings */
+  --border-emphasis: rgb(0 0 0 / 0.1); /* control ring on hover and open, unchecked checkbox, switch off */
+  --border-inverse: rgb(255 255 255 / 0.1);
+
+  /*
+   * Green and red as scales rather than two hand-picked values, so "a shade darker" is a real
+   * operation and not a fresh guess at a hex.
+   *
+   * These are our hues, not Tailwind's stock green and red: the app's green leans teal and its red
+   * leans warm (both from the Attio reference), and adopting the stock ramps would quietly restyle
+   * every badge and status dot. The mechanism is the same though. 100, 200, 500 and 700 are the
+   * values the tone palette was already using; the rest fill in the steps between and either side,
+   * so anything that reads from this scale can move up or down it.
+   *
+   * They stay raw variables and are NOT registered as Tailwind colours. Registering them would make
+   * `text-green-700` a valid class, which is the exact thing the design lint's `palette` rule exists
+   * to stop: a feature picks a token that carries meaning (--success, a tone), never a shade off a
+   * ramp. This block is the definition layer, and the tokens under it are the vocabulary.
+   */
+  --green-50: #f2fdf8;
+  --green-100: #e0fced;
+  --green-200: #cbf7e1;
+  --green-300: #93eec6;
+  --green-400: #45e0a2;
+  --green-500: #00d17e;
+  --green-600: #00a868;
+  --green-700: #007d53;
+  --green-800: #006443;
+  --green-900: #004c34;
+
+  --red-50: #fff5f5;
+  --red-100: #ffebeb;
+  --red-200: #ffdcdb;
+  --red-300: #ffb5b3;
+  --red-400: #ff8380;
+  --red-500: #ff5454;
+  --red-600: #e03434;
+  --red-700: #ba2525;
+  --red-800: #991d1d;
+  --red-900: #7a1717;
+
+  /*
+   * Semantic status (text on white). Fills come from the tone palette below.
+   *
+   * A step darker than the tone palette's text (700), because these carry on white with nothing
+   * behind them: a "+18.0%" in a table column is a small, light-weight number with no tint under it
+   * to say green, so the colour is doing the whole job on its own. A badge sits on --tone-green-bg
+   * and has help.
+   */
+  --success: var(--green-800);
+  --warning: #874d00;
+  --danger: var(--red-800);
+  /* A star rating's star: the familiar review yellow, never a status colour. */
+  --star: #f5b301;
+
+  /*
+   * Deltas: the +/- against the previous period, wherever one is shown. THE one definition, read by
+   * ui/delta, which every table, stat and dashboard cell already goes through, so these two lines
+   * are the whole of "what colour is a change" across the product.
+   *
+   * Their own tokens rather than --success and --danger, which are a step darker on purpose: those
+   * carry status on its own ("Completed", a DNS pass, a saved tick) and have to stay legible as the
+   * only signal. A delta always has its sign beside it and usually a number it belongs to, so it
+   * can afford to be lighter, and at 800 a column of them read as near-black with a tint.
+   *
+   * One step, not three. These are 12px and often the smallest type on the screen; 600 is where
+   * both ramps drop under 4.5:1 on white, and a change nobody can read is worse than a dark one.
+   */
+  --delta-up: var(--green-700);
+  --delta-down: var(--red-700);
+  /* Approve: a bright blue-leaning green fill for the one "yes" in a decision (Approve beside Reject). */
+  --approve: #00a383;
+  --approve-hover: #008f73;
+
+  /* Sidebar (shadcn sidebar component) */
+  --sidebar: #fafafa;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--selected);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: #eeeff1;
+  --sidebar-ring: var(--ring);
+  --sidebar-icon: var(--foreground-secondary); /* nav row icons; the text stays black */
+
+  /*
+   * Charts. One categorical order, blue first: a chart with one series is always --chart-1, and a
+   * multi-series chart takes the slots in the order of its FULL series list, so a series keeps its
+   * colour however many others are plotted. Series 9-16 are tints of 1-8 (seriesColor in
+   * src/lib/theme/palette.ts); past that the tail folds into "Other" in --chart-other. Bars of one
+   * measure across categories are all --chart-1, or --owner-brand against --owner-other when one of
+   * them is your brand. A single measure split into parts (shares of one metric, ordinal buckets)
+   * takes the blue ramp --chart-seq-1..5, never the rainbow. Deltas use --success / --danger.
+   * Amber and teal are light on white: those series always carry a label or a tooltip.
+   */
+  --chart-1: #266eef; /* blue */
+  --chart-2: #f55690; /* pink */
+  --chart-3: #f5b83d; /* amber */
+  --chart-4: #7b51e1; /* violet */
+  --chart-5: #66ccbb; /* teal */
+  --chart-6: #48a9ea; /* sky */
+  --chart-7: #f07b3f; /* orange */
+  --chart-8: #3aa968; /* green */
+  --chart-other: #b4b7bd; /* the folded tail, "Others", and context bars beside a highlighted one */
+  --chart-seq-1: var(--chart-1);
+  --chart-seq-2: color-mix(in oklab, var(--chart-1) 78%, var(--background));
+  --chart-seq-3: color-mix(in oklab, var(--chart-1) 58%, var(--background));
+  --chart-seq-4: color-mix(in oklab, var(--chart-1) 40%, var(--background));
+  --chart-seq-5: color-mix(in oklab, var(--chart-1) 25%, var(--background));
+  /*
+   * AI platforms carry their own brand colour wherever a chart or chip is BY PLATFORM, so ChatGPT
+   * is the same green on every page. Two blues sit close together (Gemini and Copilot), so their
+   * lightness is kept apart on purpose. Anything without a platform falls back to --owner-other.
+   */
+  --platform-chatgpt: #10a37f;
+  --platform-claude: #d97757;
+  --platform-perplexity: #20808d;
+  --platform-gemini: #4285f4;
+  --platform-copilot: #0f6cbd;
+  --platform-google-ai-overview: #f9ab00;
+  --platform-google-ai-mode: #a142f4;
+
+  --chart-grid: #e6e7ea;
+  --chart-axis: #eeeff1;
+
+  /* Data meanings: a metric or an owner is the same colour in every chart that plots it. */
+  --metric-visibility: var(--chart-1);
+  --metric-sov: var(--chart-2);
+  --metric-sentiment: var(--chart-4);
+  --metric-position: var(--chart-7);
+  --owner-brand: var(--chart-1);
+  --owner-competitor: var(--chart-2);
+  --owner-other: var(--chart-other);
+  --fanout-unique: var(--chart-1);
+  --fanout-total: var(--chart-2);
+  --fanout-rate: var(--chart-4);
+
+  /*
+   * Tone palette for tags, badges, status dots, avatars and object icons.
+   * Each tone: bg (fill), fg (text on the fill), ring (1px inset edge), solid (dots, icons, series).
+   * Features never pick these directly; they pass tone="red" to Badge, Tag, Avatar or ObjectIcon.
+   */
+  --tone-gray-bg: #f6f7f7;
+  --tone-gray-fg: #505155;
+  --tone-gray-ring: #eeeff1;
+  --tone-gray-solid: #898a8d;
+  --tone-red-bg: var(--red-100);
+  --tone-red-fg: var(--red-700);
+  --tone-red-ring: var(--red-200);
+  --tone-red-solid: var(--red-500);
+  --tone-orange-bg: #feeee1;
+  --tone-orange-fg: #9e3f00;
+  --tone-orange-ring: #fee0c8;
+  --tone-orange-solid: #f97514;
+  --tone-amber-bg: #fff8e0;
+  --tone-amber-fg: #874d00;
+  --tone-amber-ring: #ffedb8;
+  --tone-amber-solid: #f5a300;
+  --tone-yellow-bg: #fdf7c4;
+  --tone-yellow-fg: #665a00;
+  --tone-yellow-ring: #fcef7e;
+  --tone-yellow-solid: #cfb700;
+  --tone-lime-bg: #f4fbcb;
+  --tone-lime-fg: #536300;
+  --tone-lime-ring: #e9f797;
+  --tone-lime-solid: #89a100;
+  --tone-green-bg: var(--green-100);
+  --tone-green-fg: var(--green-700);
+  --tone-green-ring: var(--green-200);
+  --tone-green-solid: var(--green-500);
+  --tone-cyan-bg: #ddf7ff;
+  --tone-cyan-fg: #056c87;
+  --tone-cyan-ring: #a9ebfc;
+  --tone-cyan-solid: #00b9eb;
+  --tone-blue-bg: #e5eeff;
+  --tone-blue-fg: #215bc4;
+  --tone-blue-ring: #d6e5ff;
+  --tone-blue-solid: #266df0;
+  --tone-purple-bg: #f5f0ff;
+  --tone-purple-fg: #6238b5;
+  --tone-purple-ring: #e8ddfe;
+  --tone-purple-solid: #9b69ff;
+  --tone-magenta-bg: #fdedff;
+  --tone-magenta-fg: #9c1bab;
+  --tone-magenta-ring: #fad6ff;
+  --tone-magenta-solid: #cd33de;
+  --tone-pink-bg: #feecf3;
+  --tone-pink-fg: #b81c5d;
+  --tone-pink-ring: #fdddea;
+  --tone-pink-solid: #fa4b94;
+  --tone-brand-bg: #fef0fb;
+  --tone-brand-fg: #b3178f;
+  --tone-brand-ring: #fcd8f3;
+  --tone-brand-solid: var(--brand);
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-foreground: var(--foreground);
+  --color-foreground-secondary: var(--foreground-secondary);
+  --color-foreground-tertiary: var(--foreground-tertiary);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-background: var(--background);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-subtle: var(--subtle);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-track: var(--track);
+  --color-hover: var(--hover);
+  --color-selected: var(--selected);
+  --color-pressed: var(--pressed);
+  --color-scrim: var(--scrim);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-inverse: var(--inverse);
+  --color-inverse-foreground: var(--inverse-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-brand: var(--brand);
+  --color-brand-blue: var(--brand-blue);
+  --color-interactive: var(--interactive);
+  --color-interactive-hover: var(--interactive-hover);
+  --color-interactive-subtle: var(--interactive-subtle);
+  --color-ring: var(--ring);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-border-emphasis: var(--border-emphasis);
+  --color-border-inverse: var(--border-inverse);
+  --color-success: var(--success);
+  --color-delta-up: var(--delta-up);
+  --color-delta-down: var(--delta-down);
+  --color-warning: var(--warning);
+  --color-star: var(--star);
+  --color-danger: var(--danger);
+  --color-approve: var(--approve);
+  --color-approve-hover: var(--approve-hover);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-active: var(--active);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-icon: var(--sidebar-icon);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+  --color-chart-other: var(--chart-other);
+  /* The sequential blue ramp, as utilities. It was defined above and reachable only from inline
+     styles, which meant the one palette meant for "a single measure split into parts" could not be
+     used from a class the way every other chart colour can. */
+  --color-chart-seq-1: var(--chart-seq-1);
+  --color-chart-seq-2: var(--chart-seq-2);
+  --color-chart-seq-3: var(--chart-seq-3);
+  --color-chart-seq-4: var(--chart-seq-4);
+  --color-chart-seq-5: var(--chart-seq-5);
+  --color-owner-brand: var(--owner-brand);
+  --color-owner-competitor: var(--owner-competitor);
+  --color-owner-other: var(--owner-other);
+
+  /* The active tone, set by a tone-* utility on the element or an ancestor. */
+  --color-tone: var(--tone-bg);
+  --color-tone-fg: var(--tone-fg);
+  --color-tone-ring: var(--tone-ring);
+  --color-tone-solid: var(--tone-solid);
+}
+
+@theme {
+  /*
+   * Neutral ramp: ElevenLabs' pure greys (0% saturation), so any leftover gray-* class lands on
+   * the same neutrals as the semantic tokens. Prefer the semantic names; the ramp is for the rare
+   * case none fits.
+   */
+  --color-gray-50: #fafafa;
+  --color-gray-100: #ededed;
+  --color-gray-200: #e3e3e3;
+  --color-gray-300: #cfcfcf;
+  --color-gray-400: #a3a3a3;
+  --color-gray-500: #8c8c8c;
+  --color-gray-600: #757575;
+  --color-gray-700: #5c5c5c;
+  --color-gray-800: #454545;
+  --color-gray-900: #2e2e2e;
+  --color-gray-950: #171717;
+
+  /*
+   * Type scale. Tailwind's own names, ElevenLabs' values, with line height, weight and tracking
+   * baked in, so text-sm IS the body style. text-xm (13px) is for compact chrome only: header
+   * buttons, the search trigger, small buttons.
+   */
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-2xs--letter-spacing: 0.02em;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-xs--font-weight: var(--weight-body);
+  --text-xs--letter-spacing: 0.0025em;
+  --text-xm: 13px;
+  --text-xm--line-height: 20px;
+  --text-xm--font-weight: var(--weight-body);
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-sm--font-weight: var(--weight-body);
+  --text-base: 16px; /* reading text: chat, documents, settings row titles */
+  --text-base--line-height: 24px;
+  --text-base--font-weight: var(--weight-body);
+  --text-lg: 18px; /* dialog, drawer and card titles */
+  --text-lg--line-height: 26px;
+  --text-lg--font-weight: var(--weight-heading);
+  --text-lg--letter-spacing: -0.015em;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-xl--font-weight: var(--weight-heading);
+  --text-xl--letter-spacing: -0.015em;
+  --text-2xl: 24px; /* page titles */
+  --text-2xl--line-height: 30px;
+  --text-2xl--font-weight: var(--weight-heading);
+  --text-2xl--letter-spacing: -0.02em;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-3xl--font-weight: var(--weight-heading);
+  --text-3xl--letter-spacing: -0.02em;
+  --text-4xl: 36px; /* empty-state and chat hero */
+  --text-4xl--line-height: 44px;
+  --text-4xl--font-weight: var(--weight-heading);
+  --text-4xl--letter-spacing: -0.025em;
+
+  /* Weight utilities, all mapped onto the four role variables in :root. */
+  --font-weight-normal: var(--weight-body);
+  --font-weight-ui: var(--weight-ui);
+  --font-weight-medium: var(--weight-emphasis);
+  --font-weight-semibold: var(--weight-heading);
+  --font-weight-bold: var(--weight-heading);
+
+  /*
+   * Radius: every corner in the app reads this scale, including Tailwind's own rounded-* names
+   * (redefined here so no default leaks through). Change a step here and it changes everywhere.
+   */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 5px; /* checkbox, kbd, xs buttons, badges */
+  --radius-lg: 6px; /* menu and option rows, chips, segments */
+  --radius-xl: 10px; /* cards, widgets, list rows, filter triggers */
+  --radius-2xl: 14px; /* panels, drawers */
+  --radius-3xl: 20px; /* dialogs */
+  --radius-tag: 6px; /* tags */
+  --radius-badge: 3px; /* badges and small tags (ui/badge sm, md, lg): squarer than a pill, softer than a box */
+  --radius-field: 8px; /* every control: button, input, select, popover, nav row */
+
+  /*
+   * Layout spacing: ElevenLabs' generous whitespace, named so a page, a card or a table cannot pick
+   * its own. Each is a Tailwind spacing token, so px-gutter, gap-section, p-card, h-row work
+   * everywhere. Change the rhythm of the whole app here.
+   */
+  --spacing-gutter: 2rem; /* page side padding; page tabs line up with it */
+  --spacing-page-top: 1.5rem; /* space above a page's first section, under its tabs */
+  --spacing-section: 2.5rem; /* between sections on a page */
+  --spacing-page-header: 1.5rem; /* under a page's title and description, before its content */
+  --spacing-card: 1.25rem; /* inside a card or panel */
+  --spacing-row: 3.25rem; /* table body row */
+  --spacing-row-head: 2.75rem; /* table header row */
+
+  /*
+   * Elevation: ElevenLabs' layered "natural" shadows. Each carries its own 1px edge, so a raised
+   * surface needs no border. Controls (buttons, inputs) are flat with a 1px inset ring instead.
+   * The legacy shadow-sm..2xl names are remapped onto the same levels so old code lands on the
+   * new look.
+   */
+  --shadow-control: 0 0 0 1px rgb(0 0 0 / 0.06), 0 1px 1px -0.5px rgb(0 0 0 / 0.06),
+    0 3px 3px -1.5px rgb(0 0 0 / 0.06); /* raised cards inside a surface, segmented thumb */
+  --shadow-card: var(--shadow-control), 0 6px 6px -3px rgb(0 0 0 / 0.06),
+    0 12px 12px -6px rgb(0 0 0 / 0.02);
+  --shadow-popover: 0 0 0 1px rgb(0 0 0 / 0.06), 0 1px 1px -0.5px rgb(0 0 0 / 0.06),
+    0 3px 3px 0 rgb(0 0 0 / 0.06), 0 6px 6px 0 rgb(0 0 0 / 0.06), 0 12px 12px 0 rgb(0 0 0 / 0.04),
+    0 24px 24px 0 rgb(0 0 0 / 0.04);
+  --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.06), 0 1px 1px -0.5px rgb(0 0 0 / 0.06),
+    0 3px 3px -1.5px rgb(0 0 0 / 0.06), 0 6px 6px -3px rgb(0 0 0 / 0.06),
+    0 12px 12px -6px rgb(0 0 0 / 0.04), 0 24px 24px -12px rgb(0 0 0 / 0.04);
+  --shadow-xs: var(--shadow-control);
+  --shadow-sm: var(--shadow-control);
+  --shadow: var(--shadow-control);
+  --shadow-md: var(--shadow-card);
+  --shadow-lg: var(--shadow-popover);
+  --shadow-xl: var(--shadow-dialog);
+  --shadow-2xl: var(--shadow-dialog);
+
+  /* Motion */
+  --default-transition-duration: 150ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* tone-<name> selects a tone for bg-tone, text-tone-fg, inset-ring-tone-ring and bg-tone-solid. */
+/*
+ * The heading scale. Every title uses one of these, so a table's section title and a chart's
+ * section title can never differ in size again.
+ *   heading-page     a page's own title (settings pages, record pages)
+ *   heading-surface  a message standing in for a whole surface: an empty state, a lock screen,
+ *                    an error page. Below a page title, because it is not the page's name, and
+ *                    lighter than one, because it is addressed to the reader rather than labelling
+ *                    something; but above a card title, because there is nothing else on the screen
+ *   heading-section  a section or card on a page: charts, tables, form groups, drawer sections
+ *   heading-group    a small label for a group inside a section
+ */
+@utility heading-page {
+  /* 22px at medium weight: a page's name, not a headline. At 24px semibold every page opened with
+     the loudest thing on the screen being a word the sidebar already highlights. */
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: var(--text-2xl--letter-spacing);
+  font-weight: var(--weight-emphasis);
+  color: var(--foreground);
+}
+
+@utility heading-surface {
+  font-size: var(--text-xl);
+  line-height: var(--text-xl--line-height);
+  letter-spacing: var(--text-xl--letter-spacing);
+  font-weight: var(--weight-emphasis);
+  color: var(--foreground);
+}
+
+@utility heading-section {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-weight: var(--weight-emphasis);
+  color: var(--foreground);
+}
+
+@utility heading-group {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: var(--weight-emphasis);
+  color: var(--foreground);
+}
+
+@utility tone-gray {
+  --tone-bg: var(--tone-gray-bg);
+  --tone-fg: var(--tone-gray-fg);
+  --tone-ring: var(--tone-gray-ring);
+  --tone-solid: var(--tone-gray-solid);
+}
+@utility tone-red {
+  --tone-bg: var(--tone-red-bg);
+  --tone-fg: var(--tone-red-fg);
+  --tone-ring: var(--tone-red-ring);
+  --tone-solid: var(--tone-red-solid);
+}
+@utility tone-orange {
+  --tone-bg: var(--tone-orange-bg);
+  --tone-fg: var(--tone-orange-fg);
+  --tone-ring: var(--tone-orange-ring);
+  --tone-solid: var(--tone-orange-solid);
+}
+@utility tone-amber {
+  --tone-bg: var(--tone-amber-bg);
+  --tone-fg: var(--tone-amber-fg);
+  --tone-ring: var(--tone-amber-ring);
+  --tone-solid: var(--tone-amber-solid);
+}
+@utility tone-yellow {
+  --tone-bg: var(--tone-yellow-bg);
+  --tone-fg: var(--tone-yellow-fg);
+  --tone-ring: var(--tone-yellow-ring);
+  --tone-solid: var(--tone-yellow-solid);
+}
+@utility tone-lime {
+  --tone-bg: var(--tone-lime-bg);
+  --tone-fg: var(--tone-lime-fg);
+  --tone-ring: var(--tone-lime-ring);
+  --tone-solid: var(--tone-lime-solid);
+}
+@utility tone-green {
+  --tone-bg: var(--tone-green-bg);
+  --tone-fg: var(--tone-green-fg);
+  --tone-ring: var(--tone-green-ring);
+  --tone-solid: var(--tone-green-solid);
+}
+@utility tone-cyan {
+  --tone-bg: var(--tone-cyan-bg);
+  --tone-fg: var(--tone-cyan-fg);
+  --tone-ring: var(--tone-cyan-ring);
+  --tone-solid: var(--tone-cyan-solid);
+}
+@utility tone-blue {
+  --tone-bg: var(--tone-blue-bg);
+  --tone-fg: var(--tone-blue-fg);
+  --tone-ring: var(--tone-blue-ring);
+  --tone-solid: var(--tone-blue-solid);
+}
+@utility tone-purple {
+  --tone-bg: var(--tone-purple-bg);
+  --tone-fg: var(--tone-purple-fg);
+  --tone-ring: var(--tone-purple-ring);
+  --tone-solid: var(--tone-purple-solid);
+}
+@utility tone-magenta {
+  --tone-bg: var(--tone-magenta-bg);
+  --tone-fg: var(--tone-magenta-fg);
+  --tone-ring: var(--tone-magenta-ring);
+  --tone-solid: var(--tone-magenta-solid);
+}
+@utility tone-pink {
+  --tone-bg: var(--tone-pink-bg);
+  --tone-fg: var(--tone-pink-fg);
+  --tone-ring: var(--tone-pink-ring);
+  --tone-solid: var(--tone-pink-solid);
+}
+@utility tone-brand {
+  --tone-bg: var(--tone-brand-bg);
+  --tone-fg: var(--tone-brand-fg);
+  --tone-ring: var(--tone-brand-ring);
+  --tone-solid: var(--tone-brand-solid);
+}
+
+/*
+ * A dark island: the inverse surface, with every text, line and fill token redefined for it, so
+ * anything inside (the primary sidebar, a dark card) keeps using the same semantic names
+ * (text-muted-foreground, border-border, hover:bg-hover) and reads correctly on black. Use this,
+ * never bg-inverse plus hand-picked white/70 shades.
+ */
+@utility surface-inverse {
+  background-color: var(--inverse);
+  color: var(--inverse-foreground);
+  --foreground: #ffffff;
+  --foreground-secondary: rgb(255 255 255 / 0.72);
+  --foreground-tertiary: rgb(255 255 255 / 0.72);
+  /* A control's own surface on the island (a chosen segment, an input, a card): a step lighter
+     than the ground, never white, so white text on it stays readable. */
+  --background: #3a3a3e;
+  --card: #3a3a3e;
+  --quiet-fill: none;
+  --muted-foreground: rgb(255 255 255 / 0.52);
+  --border: rgb(255 255 255 / 0.12);
+  --border-strong: rgb(255 255 255 / 0.16);
+  --border-emphasis: rgb(255 255 255 / 0.24);
+  --input: rgb(255 255 255 / 0.14);
+  --hover: rgb(255 255 255 / 0.06);
+  --accent: rgb(255 255 255 / 0.08);
+  --selected: rgb(255 255 255 / 0.1);
+  --pressed: rgb(255 255 255 / 0.14);
+  --subtle: rgb(255 255 255 / 0.04);
+  --muted: rgb(255 255 255 / 0.04);
+  --track: rgb(255 255 255 / 0.14);
+  /* The sidebar tokens resolve at :root, so they are restated here for the black primary rail. */
+  --sidebar: var(--inverse);
+  --sidebar-foreground: rgb(255 255 255 / 0.72);
+  --sidebar-accent: rgb(255 255 255 / 0.1);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.12);
+  --sidebar-icon: rgb(255 255 255 / 0.72);
+}

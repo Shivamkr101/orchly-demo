@@ -1,0 +1,44 @@
+{
+  "name": "create-orchly",
+  "version": "0.1.0",
+  "description": "Self-host Orchly, the open-source AI search visibility platform, on Docker in one command",
+  "keywords": [
+    "orchly",
+    "create",
+    "self-hosted",
+    "docker",
+    "ai-search",
+    "ai-visibility",
+    "geo",
+    "aeo",
+    "llm-seo",
+    "generative-engine-optimization",
+    "brand-monitoring",
+    "chatgpt",
+    "perplexity",
+    "seo",
+    "analytics"
+  ],
+  "homepage": "https://orchly.ai",
+  "bugs": {
+    "url": "https://github.com/orchly-ai/orchly/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "author": "Orchly AI <hello@orchly.ai> (https://orchly.ai)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/orchly-ai/orchly.git",
+    "directory": "packages/create-orchly"
+  },
+  "type": "module",
+  "bin": {
+    "create-orchly": "bin/create-orchly.mjs"
+  },
+  "files": [
+    "bin",
+    "lib"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,91 @@
+DESCRIPTION >
+    The Site Health Pages table: one row per crawled URL with what the crawl found. Search Console,
+    GA4 and AI search per page live in Pages (pages.pipe), which is built for exactly that and
+    reads a precomputed rollup, so this pipe does not join those sources on every load.
+
+    The filter block in the final node is duplicated in audit_page_facets, which counts what this
+    pipe returns so the menus can put a number beside every option. Tinybird pipes have no include,
+    so the two blocks are kept textually identical on purpose: a filter that drifts between them
+    would put a count beside an option that produces a different number of rows. Change one, change
+    both.
+
+TOKEN "dashboard_read" READ
+
+NODE audit_base
+SQL >
+    %
+    SELECT
+      url,
+      url_hash,
+      -- A folder is the first path segment, but ONLY when there is something beneath it. `/about`
+      -- has path_1 = 'about' and would otherwise become a one-page "folder" of its own, which is a
+      -- page mislabelled as a section. path_2 is empty exactly when the URL sits at the root, so a
+      -- root-level page belongs to the root alongside the homepage.
+      if(path_2 != '', path_1, '') AS folder,
+      status_code,
+      content_type,
+      indexable,
+      depth,
+      raw_word_count,
+      rendered_word_count,
+      length(failed_checks) AS failed,
+      failed_checks
+    FROM audit_url_snapshots
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_id = {{String(site_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND crawl_id = {{UInt64(crawl_id, 0, required=True)}}
+
+NODE out
+SQL >
+    %
+    SELECT
+      a.url AS url,
+      a.url_hash AS url_hash,
+      a.folder AS folder,
+      a.status_code AS status_code,
+      a.content_type AS content_type,
+      a.indexable AS indexable,
+      a.depth AS depth,
+      a.raw_word_count AS raw_word_count,
+      a.rendered_word_count AS rendered_word_count,
+      a.failed AS failed,
+      a.failed_checks AS failed_checks,
+
+      count() OVER () AS total_rows
+    FROM audit_base AS a
+    WHERE 1 = 1
+      {% if defined(folder) %}
+        -- '__root__' is how the API layer names the site root, whose stored path_1 is the empty
+        -- string. It cannot send '' directly: the query builder drops empty parameters, so
+        -- filtering for the root would silently return every page instead of just the homepage.
+        AND a.folder = if({{String(folder)}} = '__root__', '', {{String(folder)}})
+      {% end %}
+      {% if defined(url_like) %} AND positionCaseInsensitive(a.url, {{String(url_like)}}) > 0 {% end %}
+      -- hasAll, not hasAny: two ticked checks mean "pages that fail both", which is what the counts
+      -- in the filter menus promise and what the chips above the table read as.
+      {% if defined(checks) %} AND hasAll(a.failed_checks, {{Array(checks, 'String')}}) {% end %}
+      -- The view filters are a list rather than one value because they compose: "errors" and
+      -- "noindex" together is a real question, and answering it with the last one clicked would be a
+      -- filter that quietly ignores half of what is ticked.
+      {% if defined(only) %}
+        AND (NOT has({{Array(only, 'String')}}, 'failing') OR a.failed > 0)
+        AND (NOT has({{Array(only, 'String')}}, 'rendered_only') OR (a.raw_word_count < 50 AND a.rendered_word_count >= 50))
+        AND (NOT has({{Array(only, 'String')}}, 'noindex') OR a.indexable = 0)
+        AND (NOT has({{Array(only, 'String')}}, 'error') OR a.status_code >= 400)
+      {% end %}
+    -- Column and direction are two separate conditionals rather than one interpolated string:
+    -- Tinybird has no Symbol() helper, and ClickHouse cannot take a direction from a parameter.
+    -- `url` is the tiebreaker throughout so paging is stable when the sort column ties, which it
+    -- does constantly here (hundreds of pages with 0 failed checks).
+    ORDER BY
+      {% if defined(sort) and sort == 'words' %} rendered_word_count
+      {% elif defined(sort) and sort == 'status_code' %} status_code
+      {% elif defined(sort) and sort == 'url' %} url
+      {% else %} failed
+      {% end %}
+      {% if defined(sort_order) and sort_order == 'asc' %} ASC {% else %} DESC {% end %},
+      url ASC
+    LIMIT {{Int32(limit, 50)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

@@ -1,0 +1,29 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Parent AI prompt execution. One row per prompt x model(platform) x country run.
+    Source of truth for "runs" / cost / duration metrics. Brand-agnostic.
+    Raw answer text + raw JSON stay in Postgres keyed by execution_id (too big / rarely queried analytically).
+
+SCHEMA >
+    `execution_id` UUID `json:$.execution_id`,
+    `workspace_id` UUID `json:$.workspace_id`,
+    `topic_id` UUID `json:$.topic_id`,
+    `prompt_id` UUID `json:$.prompt_id`,
+    `platform` LowCardinality(String) `json:$.platform`,
+    `country` LowCardinality(String) `json:$.country`,
+    `measurement_surface` LowCardinality(String) `json:$.measurement_surface`,
+    `status` LowCardinality(String) `json:$.status`,
+    `execution_duration_ms` UInt32 `json:$.execution_duration_ms`,
+    `cost_usd` Float32 `json:$.cost_usd`,
+    `total_brands_detected` UInt16 `json:$.total_brands_detected`,
+    `total_brand_mentions` UInt32 `json:$.total_brand_mentions`,
+    `event_time` DateTime `json:$.event_time`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(event_time)"
+ENGINE_SORTING_KEY "workspace_id, topic_id, platform, event_time, execution_id"
+ENGINE_TTL "event_time + toIntervalDay(760)"
+
+INDEXES >
+    idx_execution_id execution_id TYPE bloom_filter(0.01) GRANULARITY 1

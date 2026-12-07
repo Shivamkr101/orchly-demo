@@ -1,0 +1,60 @@
+DESCRIPTION >
+    Brand leaderboard / share-of-voice for the whole workspace over a period.
+    One row per brand_id (own, competitor and discovered are all symmetric), with share-of-voice
+    computed as the brand's mentions over the total mentions of all brands in the same filtered window.
+    Powers the Overview leaderboard and the Comparison tab. Sortable, paginated via limit.
+
+    Comparison window: pass prev_date_from / prev_date_to and each brand's row carries its previous
+    figures from the same scan, instead of the caller running the whole leaderboard a second time.
+    Left unset, the previous range collapses to a single 1970 day that matches nothing, so the twins
+    read 0 and existing callers are unaffected.
+
+TOKEN "dashboard_read" READ
+
+NODE leaderboard_agg
+SQL >
+    %
+    SELECT
+        brand_id,
+        argMaxMerge(m.brand_name) AS brand_name,
+        sumMergeIf(m.total_mentions, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS mentions,
+        sumMergeIf(m.total_mentions, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS mentions_prev,
+        uniqMergeIf(m.executions_with_brand, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS executions_with_brand_prev,
+        uniqMergeIf(m.executions_with_brand, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS executions_with_brand,
+        round(avgIfMergeIf(m.avg_rank, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}), 2) AS avg_rank,
+        round(avgIfMergeIf(m.avg_rank, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}), 2) AS avg_rank_prev,
+        round(sumIfMergeIf(m.recip_rank, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}), 3) AS reciprocal_rank_sum,
+        round(avgMergeIf(m.avg_sentiment, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}), 1) AS avg_sentiment,
+        round(avgMergeIf(m.avg_sentiment, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}), 1) AS avg_sentiment_prev,
+        sumMerge(m.primary_mentions) > 0 AS is_own_brand
+    FROM scoped_mentions_daily AS m
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY brand_id
+
+NODE leaderboard_with_sov
+SQL >
+    %
+    SELECT
+        brand_id,
+        brand_name,
+        mentions,
+        mentions_prev,
+        executions_with_brand,
+        executions_with_brand_prev,
+        avg_rank,
+        avg_rank_prev,
+        reciprocal_rank_sum,
+        avg_sentiment,
+        avg_sentiment_prev,
+        is_own_brand,
+        round(100 * mentions / nullIf(sum(mentions) OVER (), 0), 2) AS share_of_voice,
+        -- Share of voice is a share OF THE WINDOW, so the comparison figure needs its own denominator.
+        round(100 * mentions_prev / nullIf(sum(mentions_prev) OVER (), 0), 2) AS share_of_voice_prev
+    FROM leaderboard_agg
+    ORDER BY mentions DESC
+    LIMIT {{Int32(limit, 50)}}
+
+TYPE endpoint

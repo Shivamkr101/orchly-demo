@@ -1,0 +1,25 @@
+DESCRIPTION >
+    Generated from materializations/mv_fanouts_daily.pipe by src/lib/tinybird/prompt-scope-pipes.ts. Do not edit.
+    rollup_fanouts_daily narrowed to the prompts in `prompt_ids` (the tag filter). Without prompt_ids it is the
+    stored rollup, unchanged; with them, the same aggregate states computed live from events_fanouts.
+
+NODE scoped_fanouts_daily_node
+SQL >
+    %
+    {% if defined(prompt_ids) %}
+    SELECT
+        workspace_id,
+        platform,
+        topic_id,
+        query_normalized,
+        toDate(event_time) AS day,
+        countState() AS query_count,
+        uniqState(execution_id) AS executions_with_query
+    FROM events_fanouts
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND prompt_id IN {{Array(prompt_ids, 'String')}}
+      {% if defined(date_from) and defined(date_to) %} AND event_time >= toDateTime(least(toDate({{Date(date_from)}}) - (toDate({{Date(date_to)}}) - toDate({{Date(date_from)}}) + 1){% if defined(prev_date_from) %}, toDate({{Date(prev_date_from)}}){% end %}{% if defined(prev_from) %}, toDate({{Date(prev_from)}}){% end %})) AND event_time < toDateTime(toDate({{Date(date_to)}}) + 1) {% end %}
+    GROUP BY workspace_id, platform, topic_id, query_normalized, day
+    {% else %}
+    SELECT * FROM rollup_fanouts_daily
+    {% end %}

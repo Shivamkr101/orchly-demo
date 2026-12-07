@@ -1,0 +1,59 @@
+DESCRIPTION >
+    Brands and citations of a set of executions, in one request. Replaces the paired
+    mentions_in_range + citations_in_range (prompt Responses list, citation source drawer) and
+    execution_brands + execution_citations (one answer's drawer).
+
+    Pass exec_from / exec_to (Date, inclusive) spanning the executions' run days: the reads then prune
+    to those month partitions instead of scanning the whole workspace.
+
+    Rows are tagged by `kind`:
+      brand     brand_id, name, detected_name, domain (detected), is_primary, brand_type, mention_type,
+                mention_count, rank, first_position, sentiment_score, sentiment_label, context
+      citation  url, domain (source), title, position, content_type, source_type, is_primary,
+                brand_id ('' when the source is no known brand)
+    Brands come in rank order and citations in position order.
+
+TOKEN "dashboard_read" READ
+
+NODE ed_brand_rows
+SQL >
+    %
+    SELECT
+        'brand' AS kind, execution_id, toString(brand_id) AS brand_id, brand_name AS name, detected_name,
+        detected_domain AS domain, is_primary_brand AS is_primary, toString(brand_type) AS brand_type,
+        toString(mention_type) AS mention_type, mention_count, rank, first_position,
+        toFloat32(multiIf(sentiment_label = 'positive', 100, sentiment_label = 'negative', 0, 50)) AS sentiment_score,
+        toString(sentiment_label) AS sentiment_label, context,
+        '' AS url, '' AS title, toUInt16(0) AS position, '' AS content_type, '' AS source_type
+    FROM events_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND execution_id IN {{Array(execution_ids, 'String', required=True)}}
+      {% if defined(exec_from) %} AND toDate(event_time) >= {{Date(exec_from)}} {% end %}
+      {% if defined(exec_to) %} AND toDate(event_time) <= {{Date(exec_to)}} {% end %}
+    ORDER BY rank
+
+NODE ed_citation_rows
+SQL >
+    %
+    SELECT
+        'citation' AS kind, execution_id, ifNull(toString(brand_id), '') AS brand_id, '' AS name, '' AS detected_name,
+        source_domain AS domain, is_primary_domain AS is_primary, '' AS brand_type,
+        '' AS mention_type, toUInt32(0) AS mention_count, toUInt16(0) AS rank, toUInt16(0) AS first_position,
+        toFloat32(0) AS sentiment_score, '' AS sentiment_label, '' AS context,
+        url, title, position, toString(content_type) AS content_type, toString(source_type) AS source_type
+    FROM events_citations
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% if defined(exec_from) %} AND toDate(event_time) >= {{Date(exec_from)}} {% end %} {% if defined(exec_to) %} AND toDate(event_time) <= {{Date(exec_to)}} {% end %}) {% end %}
+      AND execution_id IN {{Array(execution_ids, 'String', required=True)}}
+      {% if defined(exec_from) %} AND toDate(event_time) >= {{Date(exec_from)}} {% end %}
+      {% if defined(exec_to) %} AND toDate(event_time) <= {{Date(exec_to)}} {% end %}
+    ORDER BY position
+
+NODE execution_details_node
+SQL >
+    SELECT * FROM ed_brand_rows
+    UNION ALL
+    SELECT * FROM ed_citation_rows
+
+TYPE endpoint

@@ -1,0 +1,40 @@
+DESCRIPTION >
+    Generated from materializations/mv_product_daily.pipe by src/lib/tinybird/prompt-scope-pipes.ts. Do not edit.
+    rollup_product_daily narrowed to the prompts in `prompt_ids` (the tag filter). Without prompt_ids it is the
+    stored rollup, unchanged; with them, the same aggregate states computed live from events_product_mentions.
+
+NODE scoped_product_daily_node
+SQL >
+    %
+    {% if defined(prompt_ids) %}
+    SELECT
+        workspace_id,
+        product_id,
+        platform,
+        topic_id,
+        country,
+        currency,
+        toDate(event_time) AS day,
+        argMaxState(product_name, event_time) AS product_name,
+        argMaxState(brand_id, event_time) AS brand_id,
+        argMaxState(brand_name, event_time) AS brand_name,
+        argMaxIfState(image_url, event_time, toUInt8(image_url != '')) AS image_url,
+        uniqState(execution_id) AS appearances,
+        toUInt64(count()) AS rows,
+        toUInt64(countIf(position = 1)) AS wins,
+        toUInt64(sumIf(position, position > 0)) AS position_sum,
+        toUInt64(countIf(position > 0)) AS position_n,
+        toFloat64(sumIf(rating, rating > 0)) AS rating_sum,
+        toUInt64(countIf(rating > 0)) AS rating_n,
+        toFloat64(sumIf(mentioned_price, mentioned_price > 0)) AS price_sum,
+        toUInt64(countIf(mentioned_price > 0)) AS price_n,
+        toUInt64(countIf(source != 'answer')) AS carousel_rows,
+        toUInt64(countIf(source != 'carousel')) AS answer_rows
+    FROM events_product_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND prompt_id IN {{Array(prompt_ids, 'String')}}
+      {% if defined(date_from) and defined(date_to) %} AND event_time >= toDateTime(least(toDate({{Date(date_from)}}) - (toDate({{Date(date_to)}}) - toDate({{Date(date_from)}}) + 1){% if defined(prev_date_from) %}, toDate({{Date(prev_date_from)}}){% end %}{% if defined(prev_from) %}, toDate({{Date(prev_from)}}){% end %})) AND event_time < toDateTime(toDate({{Date(date_to)}}) + 1) {% end %}
+    GROUP BY workspace_id, product_id, platform, topic_id, country, currency, day
+    {% else %}
+    SELECT * FROM rollup_product_daily
+    {% end %}

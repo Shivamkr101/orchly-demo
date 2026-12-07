@@ -1,0 +1,31 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Google Search Console accurate headline totals — one row per (date, country, device) for a site,
+    fetched from GSC with dimensions=[date,country,device] (no query/page).
+
+    WHY a second table: GSC's totals != the sum of any high-dimensional breakdown. When you ask GSC for
+    [date,query,page,...] it drops anonymized / low-volume rows, so summing gsc_facts UNDER-counts real
+    clicks. So the chart + KPI cards read from THIS table when no query/page text filter is active
+    (GSC-accurate, still filterable by country/device). The moment a query/page filter is applied, the
+    chart + KPIs recompute from gsc_facts instead, to stay consistent with the filtered tables.
+
+    Same metric storage rule as gsc_facts: store clicks, impressions, sum_position = position*impressions;
+    derive ctr and position on read. Re-synced days are new versions; readers keep the one committed in
+    slice_commits (see gsc_facts). ReplacingMergeTree(ingested_at) drops superseded rows on merge.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `site_url` LowCardinality(String) `json:$.site_url`,
+    `date` Date `json:$.date`,
+    `country` LowCardinality(String) `json:$.country`,
+    `device` LowCardinality(String) `json:$.device`,
+    `clicks` UInt32 `json:$.clicks`,
+    `impressions` UInt32 `json:$.impressions`,
+    `sum_position` Float64 `json:$.sum_position`,
+    `ingested_at` DateTime `json:$.ingested_at`
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "ingested_at"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, site_url, date, country, device"

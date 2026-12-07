@@ -1,0 +1,25 @@
+DESCRIPTION >
+    Overview KPI cards for one brand: mentions, executions-with-brand, avg rank, avg sentiment,
+    bucketed into 'current' vs 'previous' period so the UI can show deltas in a single call.
+    workspace_id is enforced by the JWT (fixed_param). brand_id defaults to the own brand passed by the app.
+
+TOKEN "dashboard_read" READ
+
+NODE overview_kpis_node
+SQL >
+    %
+    SELECT
+        multiIf(day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}, 'current', 'previous') AS period,
+        sumMerge(total_mentions) AS mentions,
+        uniqMerge(executions_with_brand) AS executions_with_brand,
+        round(avgIfMerge(avg_rank), 2) AS avg_rank,
+        round(avgMerge(avg_sentiment), 1) AS avg_sentiment
+    FROM scoped_mentions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(prev_date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY period
+
+TYPE endpoint

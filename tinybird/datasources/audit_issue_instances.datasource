@@ -1,0 +1,55 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Site Health issue x URL, with the crawl-over-crawl diff state. Written by the reconciler, never
+    by the crawler.
+
+    This is what powers New / Recurring / Resolved and the affected-URL table on an issue. ~20M rows
+    at 1,000 customers, and like the snapshots it is rewritten on every crawl — which is exactly the
+    churn shape Postgres handles worst and this handles by dropping a partition.
+
+    The ISSUE lives in Postgres (public.audit_issues, ~50k rows across the fleet) because a human
+    acts on it: approves it, snoozes it, watches it reopen. The INSTANCES live here because nobody
+    mutates an individual instance, they only read a filtered slice of them. That is the boundary
+    the whole storage split rests on: Tinybird computes, Postgres stores what a human acts on.
+
+    issue_id holds the issue's SIGNATURE (`N-003`, or `site:R-001` for a site-scoped finding), not
+    the Postgres uuid, and it is a String for that reason. The signature is what survives a re-crawl,
+    so an issue keeps its instances even when the Postgres row is recreated, and the reconciler can
+    diff two crawls without resolving ids first. Declaring it UUID would have quarantined every
+    instance row, which is exactly what the type mismatch on url_hash did.
+
+    state is computed by the reconciler as a join between this crawl and the previous one on
+    (issue_id, url_hash):
+        present now, absent before   -> new
+        present in both              -> recurring
+        absent now, present before   -> resolved
+
+    element is an optional CSS selector, empty for the common case. Some findings live on an element
+    rather than a URL (a specific link, a contrast failure), so the instance grain is
+    (issue, url, element) rather than (issue, url).
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `site_id` UUID `json:$.site_id`,
+    `issue_id` String `json:$.issue_id`,
+    `crawl_id` UInt64 `json:$.crawl_id`,
+    `crawl_started_at` DateTime `json:$.crawl_started_at`,
+
+    `url_hash` String `json:$.url_hash`,
+    `url` String `json:$.url`,
+    `element` String `json:$.element`,
+
+    `check_id` LowCardinality(String) `json:$.check_id`,
+    `state` LowCardinality(String) `json:$.state`,
+    `first_seen_crawl` UInt64 `json:$.first_seen_crawl`,
+
+    `clicks_28d` UInt32 `json:$.clicks_28d`,
+    `citations_30d` UInt32 `json:$.citations_30d`,
+
+    `ingested_at` DateTime `json:$.ingested_at`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(crawl_started_at)"
+ENGINE_SORTING_KEY "workspace_id, site_id, issue_id, url_hash"
+ENGINE_TTL "crawl_started_at + toIntervalDay(400)"

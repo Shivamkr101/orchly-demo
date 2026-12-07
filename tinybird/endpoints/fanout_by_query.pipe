@@ -1,0 +1,41 @@
+DESCRIPTION >
+    Query Fanouts (group_by=query): per fan-out query — times_used, prompt_count, models,
+    primary_brand_mentions (executions producing this query where the OWN brand was detected) and
+    visibility_score. Replicates Postgres get_fanout_by_query.
+
+TOKEN "dashboard_read" READ
+
+NODE fanout_by_query_agg
+SQL >
+    %
+    SELECT
+        query_normalized,
+        argMax(query_text, event_time) AS query_text,
+        uniq(execution_id) AS times_used,
+        uniq(prompt_id) AS prompt_count,
+        groupUniqArray(platform) AS models,
+        uniqIf(execution_id, execution_id IN (
+            SELECT execution_id FROM events_mentions
+            WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+              {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+              {% if defined(brand_id) %} AND brand_id = {{String(brand_id)}} {% else %} AND is_primary_brand = 1 {% end %}
+              AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+        )) AS primary_brand_mentions
+    FROM events_fanouts
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY query_normalized
+    ORDER BY times_used DESC
+    LIMIT {{Int32(limit, 200)}}
+
+NODE fanout_by_query_final
+SQL >
+    SELECT
+        query_normalized, query_text, times_used, prompt_count, models, primary_brand_mentions,
+        if(times_used > 0, round(100 * primary_brand_mentions / times_used, 1), 0) AS visibility_score
+    FROM fanout_by_query_agg
+
+TYPE endpoint

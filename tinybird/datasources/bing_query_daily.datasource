@@ -1,0 +1,21 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Bing per-(date, query) stats from GetQueryStats. sum_position = AvgImpressionPosition * impressions
+    (impression-weighted; recompute position = sum(sum_position)/sum(impressions) on read). No page/
+    country/device — Bing returns query and page stats separately. ReplacingMergeTree(ingested_at).
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `site_url` LowCardinality(String) `json:$.site_url`,
+    `date` Date `json:$.date`,
+    `query` String `json:$.query`,
+    `clicks` UInt32 `json:$.clicks`,
+    `impressions` UInt32 `json:$.impressions`,
+    `sum_position` Float64 `json:$.sum_position`,
+    `ingested_at` DateTime `json:$.ingested_at`
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "ingested_at"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, site_url, date, query"

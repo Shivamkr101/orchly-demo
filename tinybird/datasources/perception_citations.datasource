@@ -1,0 +1,22 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Perception citations: one row per source cited in a perception answer. A statement's sources are
+    the pages cited by the answers it came from (answer-level, deliberately no per-sentence matching).
+    source_type = owned | competitor | earned, classified at ingest against the workspace's brands.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `answer_id` UUID `json:$.answer_id`,
+    `prompt_id` UUID `json:$.prompt_id`,
+    `platform` LowCardinality(String) `json:$.platform`,
+    `event_time` DateTime `json:$.event_time`,
+    `url` String `json:$.url`,
+    `domain` String `json:$.domain`,
+    `title` String `json:$.title`,
+    `source_type` LowCardinality(String) `json:$.source_type`,
+    `position` UInt16 `json:$.position`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(event_time)"
+ENGINE_SORTING_KEY "workspace_id, answer_id, position"

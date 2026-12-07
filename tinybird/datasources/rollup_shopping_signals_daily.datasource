@@ -1,0 +1,20 @@
+DESCRIPTION >
+    Daily shopping-mode signal rollup, derived from events_shopping_products via mv_shopping_signals_daily.
+    shopping_executions = distinct executions that surfaced >=1 shopping product (the practical definition
+    of "shopping mode fired" — Bright Data only populates shopping[] when shopping_visible is true).
+    product_total = total product cards. Numerator for Shopping Mode Rate / Top Topics; the DENOMINATOR
+    (all executions, shopping or not) comes from the untouched central rollup_executions_daily.
+    Deliberately isolated so the AI-visibility execution pipeline is never modified or backfilled.
+
+SCHEMA >
+    `workspace_id` UUID,
+    `platform` LowCardinality(String),
+    `topic_id` UUID,
+    `country` LowCardinality(String),
+    `day` Date,
+    `shopping_executions` AggregateFunction(uniq, UUID),
+    `product_total` AggregateFunction(count)
+
+ENGINE "AggregatingMergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(day)"
+ENGINE_SORTING_KEY "workspace_id, platform, topic_id, country, day"

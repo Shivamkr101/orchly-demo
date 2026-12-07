@@ -1,0 +1,29 @@
+DESCRIPTION >
+    Incrementally aggregates events_mentions into rollup_mentions_daily on insert.
+    avg_sentiment is the sentiment score: positive = 100, neutral = 50, negative = 0, averaged over
+    mentions, so it equals 50 + (%positive - %negative) / 2. Derived from sentiment_label, never from
+    the raw sentiment_score, so older rows scored on a different scale read the same way.
+
+NODE node_mv_mentions_daily
+SQL >
+    SELECT
+        workspace_id,
+        brand_id,
+        platform,
+        topic_id,
+        mention_type,
+        country,
+        toDate(event_time) AS day,
+        argMaxState(brand_name, event_time) AS brand_name,
+        countState() AS mention_rows,
+        uniqState(execution_id) AS executions_with_brand,
+        sumState(mention_count) AS total_mentions,
+        avgIfState(rank, rank > 0) AS avg_rank,
+        sumIfState(1.0 / rank, rank > 0) AS recip_rank,
+        avgState(toFloat32(multiIf(sentiment_label = 'positive', 100, sentiment_label = 'negative', 0, 50))) AS avg_sentiment,
+        sumState(is_primary_brand) AS primary_mentions
+    FROM events_mentions
+    GROUP BY workspace_id, brand_id, platform, topic_id, mention_type, country, day
+
+TYPE materialized
+DATASOURCE rollup_mentions_daily

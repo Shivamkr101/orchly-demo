@@ -1,0 +1,46 @@
+DESCRIPTION >
+    The answers that named one CANONICAL product (product_id), newest first: prompt, platform, rank,
+    surface (answer | carousel | both), the price quoted and the verified quote. Paged.
+
+TOKEN "dashboard_read" READ
+
+NODE dim
+SQL >
+    %
+    SELECT product_id, canonical_id
+    FROM dim_shopping_products FINAL
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND is_deleted = 0
+
+NODE chats
+SQL >
+    %
+    SELECT
+        e.execution_id AS execution_id,
+        e.prompt_id AS prompt_id,
+        e.topic_id AS topic_id,
+        e.platform AS platform,
+        e.country AS country,
+        e.event_time AS event_time,
+        e.position AS position,
+        e.source AS source,
+        e.mentioned_price AS mentioned_price,
+        e.currency AS currency,
+        e.rating AS rating,
+        e.context AS context,
+        count() OVER () AS total_rows
+    FROM events_product_mentions AS e
+    LEFT JOIN dim AS d ON e.product_id = d.product_id
+    WHERE e.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND e.prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND e.event_time >= toDateTime({{Date(date_from)}})
+      AND e.event_time < toDateTime({{Date(date_to)}}) + INTERVAL 1 DAY
+      AND toString(if(d.canonical_id != toUUID('00000000-0000-0000-0000-000000000000'), d.canonical_id, e.product_id))
+          = {{String(product_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(platform) %} AND e.platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND e.topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    ORDER BY e.event_time DESC
+    LIMIT {{Int32(limit, 20)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

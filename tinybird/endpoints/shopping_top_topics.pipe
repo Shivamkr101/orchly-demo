@@ -1,0 +1,48 @@
+DESCRIPTION >
+    Top Shopping Topics: per topic, the shopping-mode trigger rate = shopping_executions / executions.
+    Numerator from rollup_shopping_signals_daily, denominator from the untouched central
+    rollup_executions_daily. Sorted by trigger rate. Powers the Brands-tab table.
+
+TOKEN "dashboard_read" READ
+
+NODE denom
+SQL >
+    %
+    SELECT
+        topic_id,
+        uniqMerge(executions) AS total_executions
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY topic_id
+
+NODE num
+SQL >
+    %
+    SELECT
+        topic_id,
+        uniqMerge(shopping_executions) AS shopping_executions
+    FROM scoped_shopping_signals_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY topic_id
+
+NODE rate
+SQL >
+    %
+    SELECT
+        num.topic_id AS topic_id,
+        denom.total_executions AS total_executions,
+        num.shopping_executions AS shopping_executions,
+        round(100 * num.shopping_executions / nullIf(denom.total_executions, 0), 2) AS trigger_rate
+    FROM num
+    LEFT JOIN denom USING (topic_id)
+    WHERE num.shopping_executions > 0
+    ORDER BY trigger_rate DESC, shopping_executions DESC
+    LIMIT {{Int32(limit, 20)}}
+
+TYPE endpoint

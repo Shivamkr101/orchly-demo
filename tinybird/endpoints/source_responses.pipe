@@ -1,0 +1,44 @@
+DESCRIPTION >
+    Citation source drawer, Responses tab: one page of the executions that cited a source (a domain,
+    or one URL when `url` is given), paged in ClickHouse with LIMIT / OFFSET instead of shipping every
+    execution to the route. `total` is the full count on every row.
+
+    grouped=1 keeps each prompt's executions together, prompts ordered by their latest execution (the
+    Responses tab's prompt-group rows); otherwise newest first.
+
+TOKEN "dashboard_read" READ
+
+NODE sr_citing
+SQL >
+    %
+    SELECT execution_id, prompt_id, platform, event_time
+    FROM events_executions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND status = 'completed'
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      AND execution_id IN (
+        SELECT execution_id FROM events_citations
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) {% end %}
+          AND source_domain = {{String(domain, '', required=True)}}
+          {% if defined(url) %} AND url = {{String(url)}} {% end %}
+          AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      )
+
+NODE source_responses_node
+SQL >
+    %
+    SELECT execution_id, prompt_id, platform, event_time, count() OVER () AS total,
+        max(event_time) OVER (PARTITION BY prompt_id) AS prompt_latest
+    FROM sr_citing
+    ORDER BY
+        {% if defined(grouped) and grouped == 1 %} prompt_latest DESC, prompt_id, {% end %}
+        event_time DESC, execution_id
+    LIMIT {{Int32(limit, 25)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

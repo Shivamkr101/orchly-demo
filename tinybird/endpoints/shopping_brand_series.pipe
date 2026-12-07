@@ -1,0 +1,81 @@
+DESCRIPTION >
+    Shopping -> Brands, the grain-dependent half: one row per bucket with everything the Brands tab
+    charts over time. Replaces shopping_brand_timeseries, shopping_mode_rate and
+    shopping_appearances_series (three requests, one per chart input) with one.
+      total_executions         all executions (scoped_executions_daily), the mode-rate denominator
+      shopping_executions      executions that triggered shopping mode
+      shopping_product_total   product cards shown
+      mode_rate                100 * shopping_executions / total_executions
+      total_appearances        product cards of every brand, the share-of-voice denominator
+      appearances, executions_with_brand, avg_position   the selected brand_id's own figures
+    granularity = day | week | month. Buckets missing from one source read as 0.
+
+TOKEN "dashboard_read" READ
+
+NODE denom
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(day)
+        {% elif defined(granularity) and granularity == 'week' %} toStartOfWeek(day, 1)
+        {% else %} day {% end %} AS bucket,
+        uniqMerge(executions) AS total_executions
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY bucket
+
+NODE signals
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(day)
+        {% elif defined(granularity) and granularity == 'week' %} toStartOfWeek(day, 1)
+        {% else %} day {% end %} AS bucket,
+        uniqMerge(shopping_executions) AS shopping_executions,
+        countMerge(product_total) AS shopping_product_total
+    FROM scoped_shopping_signals_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY bucket
+
+NODE brands
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %} toStartOfMonth(day)
+        {% elif defined(granularity) and granularity == 'week' %} toStartOfWeek(day, 1)
+        {% else %} day {% end %} AS bucket,
+        countMerge(s.product_rows) AS total_appearances,
+        countMergeIf(s.product_rows, brand_id = toUUID({{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}})) AS appearances,
+        uniqMergeIf(s.executions_with_brand, brand_id = toUUID({{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}})) AS executions_with_brand,
+        ifNotFinite(round(avgIfMergeIf(s.avg_position, brand_id = toUUID({{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}})), 2), 0) AS avg_position
+    FROM scoped_shopping_brand_daily AS s
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY bucket
+
+NODE joined
+SQL >
+    SELECT
+        bucket,
+        total_executions,
+        shopping_executions,
+        shopping_product_total,
+        round(100 * shopping_executions / nullIf(total_executions, 0), 2) AS mode_rate,
+        total_appearances,
+        appearances,
+        executions_with_brand,
+        avg_position
+    FROM denom
+    FULL OUTER JOIN signals USING (bucket)
+    FULL OUTER JOIN brands USING (bucket)
+    ORDER BY bucket
+
+TYPE endpoint

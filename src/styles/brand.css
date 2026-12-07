@@ -1,0 +1,380 @@
+/*
+ * Brand expressions: the pink-to-blue gradient, the website's "sweep" surface, and (at the end
+ * of this file) the raised button material that every primary and destructive Button wears.
+ *
+ * The gradients are for rare brand moments, never for everyday UI. Nothing here
+ * writes its own stops: the ramp is --gradient-brand (straight) and --gradient-brand-ring (round),
+ * both built in theme.css from --brand, --brand-blue and the one balance knob, --brand-turn. The
+ * utilities below only decide WHERE the ramp is painted, never what is in it, so the pink and blue
+ * cannot drift apart between a label and the edge beside it.
+ *
+ *   bg-gradient-brand       the gradient as a fill (a thin bar, a logo tile)
+ *   text-gradient-brand     gradient text, for a short label or number (never a sentence)
+ *   border-gradient-brand   a 1px gradient edge on any element with a solid background
+ *   edge-gradient-brand     the same edge drawn on ::before, so the element keeps its own
+ *                           background (use it with text-gradient-brand, as the AI button does)
+ *   overlay-gradient-brand  the edge as its OWN absolutely-positioned layer, so it can be faded
+ *                           in and out and rotated without the element underneath changing at all
+ *   animate-border-spin     add to border-gradient-brand or overlay-gradient-brand to rotate the
+ *                           gradient round the edge
+ *   sweep (+ -rose/-lilac/-sun/-dark)  the website's tone, grain and fading grid (use <Sweep>
+ *                           in ui/sweep.tsx)
+ */
+
+@utility bg-gradient-brand {
+  background-image: var(--gradient-brand);
+}
+
+@utility text-gradient-brand {
+  background-image: var(--gradient-brand);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+/*
+ * A gradient edge without a wrapper element: the element's own fill paints the padding box and the
+ * gradient paints the border box behind it. --ring-fill is the fill inside the edge.
+ */
+@property --brand-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 90deg;
+}
+
+@utility border-gradient-brand {
+  --ring-fill: var(--background);
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--ring-fill), var(--ring-fill)) padding-box,
+    var(--gradient-brand-ring) border-box;
+}
+
+@utility edge-gradient-brand {
+  position: relative;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: var(--gradient-brand);
+    pointer-events: none;
+    /* The ring cut-out. These four lines have to stay in this order: see overlay-gradient-brand. */
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+}
+
+/*
+ * A gradient edge that is a layer rather than a border.
+ *
+ * border-gradient-brand paints the element's own border box, which means anything wearing it is
+ * committed to the gradient: there is no way to show a plain hairline at rest and the gradient on
+ * focus without swapping the whole background out from under the element. This draws the same edge
+ * as an absolutely-positioned child instead, so the thing it edges keeps its own border, its own
+ * fill and its own layout, and the edge is just opacity.
+ *
+ * The element it sits in needs `relative` and a radius; this inherits both.
+ */
+@utility overlay-gradient-brand {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: var(--gradient-brand-ring);
+  /*
+   * The cut-out that turns the gradient FILL above into a 1px ring: two identical masks, one
+   * clipped to the content box, subtracted from the other, leaving only the 1px padding.
+   *
+   * The four lines have to be in exactly this order, and getting it wrong is not a subtle bug: the
+   * composer's focus state filled solid pink-to-blue over the text the reader was typing.
+   *
+   *   `-webkit-mask` first, because the shorthand RESETS the composite to its initial value. With
+   *   the standard `mask` written first, this line silently undid it, and the only thing left
+   *   holding the cut-out was the non-standard `-webkit-mask-composite` below, which Firefox does
+   *   not implement. Firefox therefore painted both mask layers added together, i.e. everything.
+   *
+   *   The standard `mask-composite: exclude` LAST, so every engine that implements it wins on it,
+   *   and the -webkit pair above is only the fallback that older Safari needs.
+   */
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+@utility animate-border-spin {
+  animation: brand-border-spin 4s linear infinite;
+}
+
+@keyframes brand-border-spin {
+  to {
+    --brand-angle: 450deg;
+  }
+}
+
+/*
+ * The sweep: the brand surface from orchly.ai. A flat tone with a soft grain, and a faint square
+ * grid (a few cells filled) that fades out from the top-right corner. Straight and precise, never
+ * airbrushed: no gradients of colour, just the one tone.
+ *
+ *   sweep                 the surface, rose by default
+ *   sweep-rose / sweep-lilac / sweep-sun   the tone (the website's three)
+ *   sweep-dark            on black (with `sweep`)
+ *
+ * Tune it with variables on the element:
+ *   --sweep-tone / --sweep-line   the fill and the grid's colour
+ *   --sweep-str    grid strength, 0 hides it (0.6 is the softer card version)
+ *   --sweep-veil   how much tone covers the grain: higher is smoother
+ *   --sweep-fade   where the grid fades out (a mask gradient)
+ *
+ * The grain (/patterns/grain.png) and grid (/patterns/mesh.svg) are the website's own files.
+ */
+@utility sweep {
+  /* Defaults are fallbacks in var(), never declarations here: Tailwind emits this utility after
+     sweep-lilac / sweep-sun / sweep-dark, so a default declared on it would override the tone class
+     on the same element and every surface would come out rose. Each local --_ resolves the setting
+     once, from the tone class or the element's style if one gave it, or from the default. */
+  --_tone: var(--sweep-tone, var(--sweep-rose));
+  --_veil: var(--sweep-veil, 70%);
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background-color: var(--_tone);
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--_tone) var(--_veil), transparent), color-mix(in srgb, var(--_tone) var(--_veil), transparent)),
+    url('/patterns/grain.png');
+  background-size: auto, 140px 140px;
+  background-blend-mode: normal, soft-light;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: var(--sweep-line, var(--sweep-rose-line));
+    opacity: min(var(--sweep-str, 1), 1);
+    -webkit-mask: url('/patterns/mesh.svg') top right / cover no-repeat, var(--sweep-fade, linear-gradient(to bottom left, #000 25%, transparent 90%));
+    -webkit-mask-composite: source-in;
+    mask: url('/patterns/mesh.svg') top right / cover no-repeat, var(--sweep-fade, linear-gradient(to bottom left, #000 25%, transparent 90%));
+    mask-composite: intersect;
+  }
+
+  & > * {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+/* The website's tones: a light fill and the deeper line its grid is drawn in. */
+:root {
+  --sweep-rose: #ffb3e4;
+  --sweep-rose-line: #f98fd3;
+  --sweep-lilac: #bcb6f5;
+  --sweep-lilac-line: #a39bf0;
+  --sweep-sun: #ffd35c;
+  --sweep-sun-line: #f4bb22;
+}
+
+@utility sweep-rose {
+  --sweep-tone: var(--sweep-rose);
+  --sweep-line: var(--sweep-rose-line);
+}
+
+@utility sweep-lilac {
+  --sweep-tone: var(--sweep-lilac);
+  --sweep-line: var(--sweep-lilac-line);
+}
+
+@utility sweep-sun {
+  --sweep-tone: var(--sweep-sun);
+  --sweep-line: var(--sweep-sun-line);
+}
+
+/* On black: the grid in a dim grey so black stays dominant. Use with `sweep`. */
+@utility sweep-dark {
+  --sweep-tone: var(--inverse);
+  --sweep-line: #3a3a3a;
+  --sweep-veil: 85%;
+  color: var(--inverse-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-border-spin {
+    animation: none;
+  }
+}
+
+/*
+ * The raised material: the glassy button look (ported from Sourceloop), and the only place it is
+ * defined.
+ *
+ * Three layers on a gradient fill:
+ *   1  a hairline of white on the TOP edge, where light would catch (the "glass" bevel)
+ *   2  a soft shadow BENEATH, lifting it off the page
+ *   3  on press, both are replaced by a single inset, so it goes DOWN rather than moving
+ *
+ * The fill snaps on hover while the shadow eases: a gradient is a background-IMAGE and does not
+ * interpolate. That contrast is deliberate.
+ *
+ *   raised raised-primary raised-press   the pink primary button
+ *   raised raised-destructive …          the red one
+ *   quiet quiet-press                    the white secondary control
+ */
+:root {
+  /* Brand pink: the primary action. Hover DEEPENS: the brand moves to the top, a darker pink below. */
+  --raised-primary-fill: linear-gradient(to bottom, #f96ad6, #f74ecd);
+  --raised-primary-fill-hover: linear-gradient(to bottom, #f74ecd, #df35b6);
+  --raised-primary-edge: rgb(200 30 160 / 0.35);
+  --raised-primary-edge-hover: rgb(175 20 140 / 0.45);
+
+  --raised-destructive-fill: linear-gradient(to bottom, #f6675d, #e5372b);
+  --raised-destructive-fill-hover: linear-gradient(to bottom, #e5372b, #c42a20);
+  --raised-destructive-edge: rgb(185 28 28 / 0.3);
+  --raised-destructive-edge-hover: rgb(153 27 27 / 0.4);
+
+  --shadow-raised: 0 1px 2px rgb(15 15 16 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.3);
+  --shadow-raised-hover: 0 1px 2px rgb(15 15 16 / 0.22), inset 0 1px 0 rgb(255 255 255 / 0.16);
+  --shadow-raised-pressed: inset 0 1px 2px rgb(15 15 16 / 0.28);
+
+  /* The quiet white control: a hairline ring for the edge, a whisper of lift, a press-in. */
+  --quiet-fill: linear-gradient(to bottom, #ffffff, #fcfcfc);
+  --shadow-quiet: 0 1px 1px rgb(15 15 16 / 0.05);
+  --shadow-quiet-pressed: inset 0 1px 2px rgb(15 15 16 / 0.1);
+}
+
+@utility raised {
+  color: #ffffff;
+  border: 1px solid var(--raised-edge);
+  background-image: var(--raised-fill);
+  box-shadow: var(--shadow-raised);
+  transition-property: box-shadow, border-color;
+  transition-duration: 150ms;
+}
+
+@utility raised-primary {
+  --raised-fill: var(--raised-primary-fill);
+  --raised-fill-hover: var(--raised-primary-fill-hover);
+  --raised-edge: var(--raised-primary-edge);
+  --raised-edge-hover: var(--raised-primary-edge-hover);
+}
+
+@utility raised-destructive {
+  --raised-fill: var(--raised-destructive-fill);
+  --raised-fill-hover: var(--raised-destructive-fill-hover);
+  --raised-edge: var(--raised-destructive-edge);
+  --raised-edge-hover: var(--raised-destructive-edge-hover);
+}
+
+/* Hover and pressed for a raised control. data-state=open holds the pressed look while a menu it
+   opened is showing. */
+@utility raised-press {
+  &:hover {
+    background-image: var(--raised-fill-hover);
+    border-color: var(--raised-edge-hover);
+    box-shadow: var(--shadow-raised-hover);
+  }
+  &:active,
+  &[data-state='open'] {
+    box-shadow: var(--shadow-raised-pressed);
+  }
+}
+
+@utility quiet {
+  color: var(--foreground);
+  background-color: var(--background);
+  background-image: var(--quiet-fill);
+  box-shadow: inset 0 0 0 1px var(--input), var(--shadow-quiet);
+  transition-property: box-shadow, background-color;
+  transition-duration: 150ms;
+}
+
+@utility quiet-press {
+  &:hover {
+    background-image: none;
+    background-color: var(--hover);
+    box-shadow: inset 0 0 0 1px var(--border-emphasis), var(--shadow-quiet);
+  }
+  &:active {
+    background-image: none;
+    background-color: var(--selected);
+    box-shadow: inset 0 0 0 1px var(--border-emphasis), var(--shadow-quiet-pressed);
+  }
+  &[data-state='open'] {
+    background-image: none;
+    background-color: var(--hover);
+    box-shadow: inset 0 0 0 1px var(--border-emphasis);
+  }
+  /* An on/off filter button reads "on" like an active filter (black ring). */
+  &[aria-pressed='true'] {
+    background-image: none;
+    background-color: var(--hover);
+    box-shadow: inset 0 0 0 1px var(--foreground);
+  }
+}
+
+/*
+ * The sweep, shown only while a card is pointed at or focused: the brand surface in the corner of
+ * the one card under the cursor, never on a page of them at rest (Skills, Agents, grid templates).
+ * A light rose tint with the grid fading in from the top-right corner; no grain, so the card's text
+ * stays crisp.
+ *
+ * Painted beneath the card's content rather than over it: `isolation` makes the card its own
+ * stacking context and the wash sits at z-index -1 inside it, above the card's own background and
+ * below everything else. Unlike `sweep` it leaves the children's positioning alone, so a card whose
+ * whole surface is an absolutely placed link still works.
+ */
+/* The grid at a fixed size (840px across, so a 28px cell) rather than `cover`: scaled to a card, the
+   1200-wide pattern shrank to 9px cells and read as noise. Softer than the surface's grid, since it
+   sits behind text the person is reading. */
+@utility sweep-hover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--sweep-rose-line);
+    -webkit-mask: url('/patterns/mesh.svg') top right / 840px auto no-repeat, linear-gradient(to bottom left, rgb(0 0 0 / 0.45) 0%, transparent 65%);
+    -webkit-mask-composite: source-in;
+    mask: url('/patterns/mesh.svg') top right / 840px auto no-repeat, linear-gradient(to bottom left, rgb(0 0 0 / 0.45) 0%, transparent 65%);
+    mask-composite: intersect;
+    opacity: 0;
+    transition: opacity 200ms ease-out;
+  }
+
+  &:hover::before,
+  &:focus-visible::before,
+  &:focus-within::before {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &::before {
+      transition: none;
+    }
+  }
+}
+
+/* The shape icons' three tones (<ShapeIcon>): light shape, deeper shape, ink detail. The website's
+   .bi colours, a touch richer than the surface tones so they hold up at icon size. */
+:root {
+  --shape-lilac-a: #cfc9fb;
+  --shape-lilac-b: #9a8ff5;
+  --shape-lilac-c: #5b4bd8;
+  --shape-rose-a: #ffc4e8;
+  --shape-rose-b: #f774bb;
+  --shape-rose-c: #c4207f;
+  --shape-sun-a: #ffe08a;
+  --shape-sun-b: #f7bc2a;
+  --shape-sun-c: #b97400;
+}

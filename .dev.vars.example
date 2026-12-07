@@ -1,0 +1,17 @@
+# The secrets the Deploy to Cloudflare button asks for, and a template for local `.dev.vars`
+# (`npm run cf:preview`). What the app refuses to start without, plus the Bright Data key every install
+# needs for AI answers; every other optional key is in .env.example and is added later with
+# `wrangler secret put`. docs/platform/deploy-buttons.md.
+NEXT_PUBLIC_APP_URL=
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+SUPABASE_SECRET_KEY=
+TINYBIRD_HOST=
+TINYBIRD_READ_TOKEN=
+TINYBIRD_INGEST_TOKEN=
+UPSTASH_REDIS_REST_URL=
+UPSTASH_REDIS_REST_TOKEN=
+INNGEST_EVENT_KEY=
+INNGEST_SIGNING_KEY=
+VISITOR_HASH_SECRET=
+BRIGHTDATA_API_KEY=

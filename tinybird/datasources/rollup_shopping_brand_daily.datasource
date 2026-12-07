@@ -1,0 +1,32 @@
+DESCRIPTION >
+    Daily per-brand shopping rollup. Hot path for the Shopping → Brands tab (Visibility Score,
+    Visibility Rank / SoV, Position Frequency, Average Position, coverage).
+    Keyed by brand_id (canonical); the zero-UUID "Unbranded / Other" brand is a normal key here —
+    counted in denominators, excluded from ranked rows at query time.
+    currency is in the key so avg_price never blends currencies. first/second/third/fourplus_card are
+    position-slot counts for the Position Frequency bars. Maintained incrementally by mv_shopping_brand_daily.
+
+SCHEMA >
+    `workspace_id` UUID,
+    `brand_id` UUID,
+    `platform` LowCardinality(String),
+    `topic_id` UUID,
+    `country` LowCardinality(String),
+    `currency` LowCardinality(String),
+    `day` Date,
+    `brand_name` AggregateFunction(argMax, String, DateTime),
+    `product_rows` AggregateFunction(count),
+    `executions_with_brand` AggregateFunction(uniq, UUID),
+    `avg_position` AggregateFunction(avgIf, UInt16, UInt8),
+    `recip_position` AggregateFunction(sumIf, Float64, UInt8),
+    `first_card` AggregateFunction(sumIf, UInt64, UInt8),
+    `second_card` AggregateFunction(sumIf, UInt64, UInt8),
+    `third_card` AggregateFunction(sumIf, UInt64, UInt8),
+    `fourplus_card` AggregateFunction(sumIf, UInt64, UInt8),
+    `avg_rating` AggregateFunction(avgIf, Float32, UInt8),
+    `avg_price` AggregateFunction(avgIf, Float32, UInt8),
+    `primary_rows` AggregateFunction(sum, UInt8)
+
+ENGINE "AggregatingMergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(day)"
+ENGINE_SORTING_KEY "workspace_id, brand_id, platform, topic_id, country, currency, day"

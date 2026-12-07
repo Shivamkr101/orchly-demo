@@ -1,0 +1,33 @@
+DESCRIPTION >
+    AI traffic per workspace per day, one row per (visitor type, platform, bot, country, status code,
+    verification). The hot path for every AI-traffic figure that is not per page: KPIs, the charts, and
+    the platform / country / bot-type / status-code cuts.
+
+    Why it exists: a GROUP BY over raw ai_traffic_events on every load costs more as traffic grows.
+    This table's row count does not: a day holds at most bots x countries x status codes,
+    whether the site saw a thousand hits or ten million. On a busy site that is over 10x fewer
+    rows than raw, and the ratio widens as traffic grows.
+
+    bot_name, not the category, is kept, so the category is still derived at read time with
+    botCategorySql() and history always reads in today's categories. pages / visitors are uniq states
+    so distinct pages and visitors can be merged across any date range.
+
+    Filled by mv_ai_traffic_daily. Per-page reads stay on ai_traffic_events: a page rollup only
+    compresses ~2x (a bot rarely hits the same page twice a day), not worth a second copy.
+
+SCHEMA >
+    `workspace_id` UUID,
+    `date` Date,
+    `visitor_type` LowCardinality(String),
+    `bot_platform` LowCardinality(String),
+    `bot_name` LowCardinality(String),
+    `country` LowCardinality(String),
+    `status_code` UInt16,
+    `bot_verification` LowCardinality(String),
+    `visits` SimpleAggregateFunction(sum, UInt64),
+    `pages` AggregateFunction(uniq, String),
+    `visitors` AggregateFunction(uniq, String)
+
+ENGINE "AggregatingMergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, date, visitor_type, bot_platform, bot_name, country, status_code, bot_verification"

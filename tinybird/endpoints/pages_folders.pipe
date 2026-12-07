@@ -1,0 +1,30 @@
+DESCRIPTION >
+    The folders Pages can filter by, with how many pages each holds in the selected range (either
+    period). Loaded when the filter menu opens, not with the table. A folder is the first path segment
+    when something sits beneath it, the rule pages and Site Health use; root-level pages are ''.
+
+TOKEN "dashboard_read" READ
+
+NODE pages_folders_out
+SQL >
+    %
+    SELECT folder, count() AS pages
+    FROM (
+        SELECT path, if(length(splitByChar('/', path)) > 2, splitByChar('/', path)[2], '') AS folder
+        FROM (
+            SELECT path FROM page_daily FINAL
+            WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+              AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(date_to, required=True)}}
+              {% if defined(host) %} AND host IN ('', {{String(host)}}) {% end %}
+            UNION ALL
+            SELECT path FROM ai_traffic_page_daily
+            WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+              AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(date_to, required=True)}}
+        )
+        GROUP BY path
+    )
+    GROUP BY folder
+    ORDER BY pages DESC, folder ASC
+    LIMIT 500
+
+TYPE endpoint

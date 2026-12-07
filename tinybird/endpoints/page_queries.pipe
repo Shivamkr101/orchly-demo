@@ -1,0 +1,55 @@
+DESCRIPTION >
+    The Search Console queries one page ranks for, with the change against the previous period, for
+    the page drawer's Search tab. Read from the query-level cube, which is the only source of
+    queries; page totals come from gsc_page_daily, so these rows add up to a little less than the
+    page's clicks (Google withholds anonymised queries).
+
+    Reads gsc_facts_by_page, the cube sorted by page (workspace, site, normalized path, date), not
+    gsc_facts, which is sorted by date first: one page is then a narrow key range instead of a scan
+    of every row in the window with a regex on each (seconds and millions of rows over a year on a busy site).
+    A re-sync appends a new version of a day instead of deleting the old one, so only the version
+    committed in slice_commits is read (gsc_facts' commits: the materialized view copies ingested_at).
+    That replaced FINAL, which cannot drop a combination Google stopped returning. site_url is optional
+    and narrows to one Search Console property; pass it when there is one (the version check is then
+    on (date, ingested_at) instead of (site_url, date, ingested_at), measured ~20 ms cheaper here).
+
+TOKEN "dashboard_read" READ
+
+NODE page_queries_agg
+SQL >
+    %
+    SELECT query,
+        sumIf(clicks, date >= {{Date(date_from, required=True)}}) AS c_cur,
+        sumIf(impressions, date >= {{Date(date_from, required=True)}}) AS i_cur,
+        sumIf(sum_position, date >= {{Date(date_from, required=True)}}) AS p_cur,
+        sumIf(clicks, date < {{Date(date_from, required=True)}}) AS c_prev,
+        sumIf(impressions, date < {{Date(date_from, required=True)}}) AS i_prev,
+        sumIf(sum_position, date < {{Date(date_from, required=True)}}) AS p_prev
+    FROM gsc_facts_by_page
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(site_url) %} AND site_url = {{String(site_url)}} {% end %}
+      AND path_norm = {{String(path, '/', required=True)}}
+      {% if defined(site_url) %}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' AND source_key = {{String(site_url)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' AND source_key = {{String(site_url)}}))
+      {% else %}
+      AND ((site_url, date, ingested_at) IN (SELECT source_key, date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' GROUP BY source_key, date)
+           OR (site_url, date) NOT IN (SELECT source_key, date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts'))
+      {% end %}
+      AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(host) %} AND host = {{String(host)}} {% end %}
+    GROUP BY query
+    HAVING i_cur > 0 OR i_prev > 0
+
+NODE page_queries_out
+SQL >
+    %
+    SELECT query,
+        c_cur AS clicks, i_cur AS impressions, if(i_cur = 0, NULL, round(p_cur / i_cur, 1)) AS position,
+        c_prev AS clicks_prev, i_prev AS impressions_prev, if(i_prev = 0, NULL, round(p_prev / i_prev, 1)) AS position_prev,
+        count() OVER () AS total_rows
+    FROM page_queries_agg
+    ORDER BY {% if defined(sort) and sort == 'clicks' %} c_cur DESC, {% end %} i_cur DESC, query
+    LIMIT {{Int32(limit, 100)}}
+
+TYPE endpoint

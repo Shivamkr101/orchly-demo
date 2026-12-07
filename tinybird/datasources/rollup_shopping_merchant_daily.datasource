@@ -1,0 +1,23 @@
+DESCRIPTION >
+    Daily per-merchant shopping rollup. Hot path for the Shopping → Merchants tab. Keyed by merchant_id
+    AND brand_id so ONE rollup serves both Merchant Share (aggregate brand away) and Brand Share by
+    Merchant / Majority Brand Share (per merchant x brand). products = distinct product_id via merchant.
+    Maintained incrementally by mv_shopping_merchant_daily.
+
+SCHEMA >
+    `workspace_id` UUID,
+    `merchant_id` UUID,
+    `brand_id` UUID,
+    `platform` LowCardinality(String),
+    `topic_id` UUID,
+    `currency` LowCardinality(String),
+    `day` Date,
+    `merchant_name` AggregateFunction(argMax, String, DateTime),
+    `option_rows` AggregateFunction(count),
+    `executions_with_merchant` AggregateFunction(uniq, UUID),
+    `products` AggregateFunction(uniq, UUID),
+    `avg_price` AggregateFunction(avgIf, Float32, UInt8)
+
+ENGINE "AggregatingMergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(day)"
+ENGINE_SORTING_KEY "workspace_id, merchant_id, brand_id, platform, topic_id, currency, day"

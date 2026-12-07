@@ -1,0 +1,65 @@
+DESCRIPTION >
+    GA4 events table: GROUP BY event_name over ga_events_daily, so standard + custom events are listed with
+    their count, value and revenue, current vs previous + % change. Cross-filterable by every dimension
+    (incl. source_in for the future AI-traffic view); key_only restricts to conversions (key events).
+    Current and previous periods come from ONE scan (sumIf per period); an event seen only in the previous
+    period is dropped (the same rows as a current LEFT JOIN previous).
+
+TOKEN "dashboard_read" READ
+
+NODE ga_events_periods
+SQL >
+    %
+    SELECT event_name AS dim,
+        countIf(in_cur) AS cur_rows,
+        sumIf(event_count, in_cur) AS count_sum, sumIf(event_value, in_cur) AS value_sum,
+        sumIf(total_revenue, in_cur) AS rev_sum, maxIf(is_key_event, in_cur) AS key_max,
+        sumIf(event_count, in_prev) AS prev_count_sum
+    FROM
+    (
+        SELECT event_name, event_count, event_value, total_revenue, is_key_event,
+            date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}} AS in_cur,
+            date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}} AS in_prev
+        FROM ga_events_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND property_id = {{String(property_id, required=True)}}
+          AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_events_daily' AND source_key = {{String(property_id, required=True)}} GROUP BY date)
+               OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'ga_events_daily' AND source_key = {{String(property_id, required=True)}}))
+          AND (date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+               OR date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}})
+          {% if defined(key_only) and key_only == 'true' %} AND is_key_event = 1 {% end %}
+          {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+          {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+          {% if defined(channel) %} AND channel IN {{Array(channel, 'String')}} {% end %}
+          {% if defined(medium) %} AND medium IN {{Array(medium, 'String')}} {% end %}
+          {% if defined(source_in) %} AND source IN {{Array(source_in, 'String')}} {% end %}
+          {% if defined(source_eq) %} AND source = {{String(source_eq)}} {% end %}
+          {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+    )
+    GROUP BY dim
+    HAVING cur_rows > 0
+
+NODE ga_events_joined
+SQL >
+    %
+    SELECT dim, event_count, event_value, revenue, is_key_event, event_count_change, total_rows
+    FROM
+    (
+        SELECT *, count() OVER () AS total_rows
+        FROM
+        (
+            SELECT
+                dim,
+                count_sum AS event_count,
+                value_sum AS event_value,
+                rev_sum AS revenue,
+                key_max AS is_key_event,
+                round(if(prev_count_sum > 0, 100 * (count_sum - prev_count_sum) / prev_count_sum, NULL), 2) AS event_count_change
+            FROM ga_events_periods
+        )
+    )
+    ORDER BY event_count {% if defined(sort_dir) and sort_dir == 'asc' %} ASC {% else %} DESC {% end %} NULLS LAST
+    LIMIT {{Int32(limit, 25)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

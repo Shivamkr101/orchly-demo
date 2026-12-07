@@ -1,0 +1,57 @@
+DESCRIPTION >
+    Query-to-page pairs: which pages rank for which queries.
+
+    Every other GSC endpoint groups by ONE dimension, which is right for a dashboard tab and useless
+    for building a map: "these are your queries" and "these are your pages" cannot tell you WHICH
+    page answers which query. That edge is the single best topical signal available to us, it is free,
+    and it is Google's own judgement rather than our inference from an embedding.
+
+    One row per (query, best page). A query legitimately has several pages ranking; we keep the one
+    with the most impressions, because that is the page Google actually shows for it and therefore the
+    page that owns the query. argMax over impressions rather than a JOIN back: the fact table is
+    already at (date, query, page) grain, so the winner falls out of one pass.
+
+    Bounded by design. `min_impressions` drops the long tail of one-impression noise that would
+    otherwise dominate a large site's row count, and `limit` caps what any one workspace can pull into
+    a clustering pass. Both are load-bearing at a thousand customers, not tuning knobs.
+
+TOKEN "dashboard_read" READ
+
+NODE gsc_query_page_pairs_agg
+SQL >
+    %
+    -- Every output alias is distinct from the inner column it aggregates. ClickHouse resolves an
+    -- alias that shares a name with a source column as the alias itself, then refuses the resulting
+    -- "aggregate inside an aggregate" — so `argMax(page, ...) AS page` is rejected outright.
+    SELECT
+        query                                               AS keyword,
+        argMax(page, page_impressions)                      AS top_page,
+        sum(page_clicks)                                    AS clicks,
+        sum(page_impressions)                               AS impressions,
+        round(sum(page_pos_sum) / nullIf(sum(page_impressions), 0), 2) AS position,
+        max(page_impressions)                               AS top_page_impressions,
+        uniqExact(page)                                     AS pages_ranking
+    FROM (
+        SELECT
+            query,
+            page,
+            sum(clicks)       AS page_clicks,
+            sum(impressions)  AS page_impressions,
+            sum(sum_position) AS page_pos_sum
+        FROM gsc_facts
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND site_url = {{String(site_url, required=True)}}
+          AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' AND source_key = {{String(site_url, required=True)}} GROUP BY date)
+               OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = 'gsc_facts' AND source_key = {{String(site_url, required=True)}}))
+          AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+          {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+          AND query != ''
+          AND page != ''
+        GROUP BY query, page
+    )
+    GROUP BY query
+    HAVING impressions >= {{Int32(min_impressions, 5)}}
+    ORDER BY impressions DESC
+    LIMIT {{Int32(limit, 5000)}}
+
+TYPE endpoint

@@ -1,0 +1,92 @@
+DESCRIPTION >
+    Whole-period AI-visibility totals for the agent, current vs previous window, in one row.
+    Every figure is computed here over ALL rows in the window (never summed from a top-N list), so the
+    agent can quote it as the true total whatever breakdown it is also reading:
+    runs (completed executions), runs that mention our brand, our mentions vs all brands' mentions,
+    our average rank and sentiment (merged from the rollup states, so correctly weighted), citations,
+    runs with a citation, distinct cited domains, and citations of our own domain.
+    visibility = runs mentioning us / runs; share_of_voice = our mentions / all brands' mentions.
+    Params as the dashboard pipes: workspace_id, brand_id, date_from/date_to, prev_date_from/prev_date_to,
+    optional platform and topic_id.
+
+TOKEN "dashboard_read" READ
+
+NODE ai_visibility_totals_node
+SQL >
+    %
+    WITH
+        {{Date(date_from, required=True)}} AS d_from,
+        {{Date(date_to, required=True)}} AS d_to,
+        {{Date(prev_date_from, required=True)}} AS p_from,
+        {{Date(prev_date_to, required=True)}} AS p_to
+    SELECT
+        runs, runs_prev,
+        runs_mentioning_us, runs_mentioning_us_prev,
+        round(if(runs > 0, 100 * runs_mentioning_us / runs, NULL), 2) AS visibility_pct,
+        round(if(runs_prev > 0, 100 * runs_mentioning_us_prev / runs_prev, NULL), 2) AS visibility_pct_prev,
+        our_mentions, our_mentions_prev,
+        all_brand_mentions, all_brand_mentions_prev,
+        round(if(all_brand_mentions > 0, 100 * our_mentions / all_brand_mentions, NULL), 2) AS share_of_voice_pct,
+        round(if(all_brand_mentions_prev > 0, 100 * our_mentions_prev / all_brand_mentions_prev, NULL), 2) AS share_of_voice_pct_prev,
+        brands_mentioned, brands_mentioned_prev,
+        our_avg_rank, our_avg_rank_prev,
+        our_avg_sentiment, our_avg_sentiment_prev,
+        citations, citations_prev,
+        runs_with_citation, runs_with_citation_prev,
+        cited_domains, cited_domains_prev,
+        our_domain_citations, our_domain_citations_prev
+    FROM
+    (
+        SELECT
+            sumMergeIf(completed, day BETWEEN d_from AND d_to) AS runs,
+            sumMergeIf(completed, day BETWEEN p_from AND p_to) AS runs_prev
+        FROM scoped_executions_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND (day BETWEEN d_from AND d_to OR day BETWEEN p_from AND p_to)
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+          {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    ) AS e
+    CROSS JOIN
+    (
+        SELECT
+            uniqMergeIf(executions_with_brand, is_us AND day BETWEEN d_from AND d_to) AS runs_mentioning_us,
+            uniqMergeIf(executions_with_brand, is_us AND day BETWEEN p_from AND p_to) AS runs_mentioning_us_prev,
+            sumMergeIf(total_mentions, is_us AND day BETWEEN d_from AND d_to) AS our_mentions,
+            sumMergeIf(total_mentions, is_us AND day BETWEEN p_from AND p_to) AS our_mentions_prev,
+            sumMergeIf(total_mentions, day BETWEEN d_from AND d_to) AS all_brand_mentions,
+            sumMergeIf(total_mentions, day BETWEEN p_from AND p_to) AS all_brand_mentions_prev,
+            uniqExactIf(brand_id, day BETWEEN d_from AND d_to) AS brands_mentioned,
+            uniqExactIf(brand_id, day BETWEEN p_from AND p_to) AS brands_mentioned_prev,
+            round(avgIfMergeIf(avg_rank, is_us AND day BETWEEN d_from AND d_to), 2) AS our_avg_rank,
+            round(avgIfMergeIf(avg_rank, is_us AND day BETWEEN p_from AND p_to), 2) AS our_avg_rank_prev,
+            round(avgMergeIf(avg_sentiment, is_us AND day BETWEEN d_from AND d_to), 1) AS our_avg_sentiment,
+            round(avgMergeIf(avg_sentiment, is_us AND day BETWEEN p_from AND p_to), 1) AS our_avg_sentiment_prev
+        FROM
+        (
+            SELECT *, brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}} AS is_us
+            FROM scoped_mentions_daily
+            WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+              AND (day BETWEEN d_from AND d_to OR day BETWEEN p_from AND p_to)
+              {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+              {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        )
+    ) AS m
+    CROSS JOIN
+    (
+        SELECT
+            countMergeIf(citation_rows, day BETWEEN d_from AND d_to) AS citations,
+            countMergeIf(citation_rows, day BETWEEN p_from AND p_to) AS citations_prev,
+            uniqMergeIf(executions_with_citation, day BETWEEN d_from AND d_to) AS runs_with_citation,
+            uniqMergeIf(executions_with_citation, day BETWEEN p_from AND p_to) AS runs_with_citation_prev,
+            uniqExactIf(source_domain, day BETWEEN d_from AND d_to) AS cited_domains,
+            uniqExactIf(source_domain, day BETWEEN p_from AND p_to) AS cited_domains_prev,
+            sumMergeIf(primary_citations, day BETWEEN d_from AND d_to) AS our_domain_citations,
+            sumMergeIf(primary_citations, day BETWEEN p_from AND p_to) AS our_domain_citations_prev
+        FROM scoped_citations_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND (day BETWEEN d_from AND d_to OR day BETWEEN p_from AND p_to)
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+          {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    ) AS c
+
+TYPE endpoint

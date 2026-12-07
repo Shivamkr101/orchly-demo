@@ -1,0 +1,22 @@
+DESCRIPTION >
+    Query Fanouts tab: top expanded web-search queries over a period.
+
+TOKEN "dashboard_read" READ
+
+NODE fanouts_top_node
+SQL >
+    %
+    SELECT
+        query_normalized,
+        countMerge(query_count) AS occurrences,
+        uniqMerge(executions_with_query) AS executions
+    FROM scoped_fanouts_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY query_normalized
+    ORDER BY occurrences DESC
+    LIMIT {{Int32(limit, 50)}}
+
+TYPE endpoint

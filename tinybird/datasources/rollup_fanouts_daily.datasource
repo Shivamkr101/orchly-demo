@@ -1,0 +1,15 @@
+DESCRIPTION >
+    Daily fan-out query rollup. Powers "top fan-out queries". Maintained incrementally by mv_fanouts_daily.
+
+SCHEMA >
+    `workspace_id` UUID,
+    `platform` LowCardinality(String),
+    `topic_id` UUID,
+    `query_normalized` String,
+    `day` Date,
+    `query_count` AggregateFunction(count),
+    `executions_with_query` AggregateFunction(uniq, UUID)
+
+ENGINE "AggregatingMergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(day)"
+ENGINE_SORTING_KEY "workspace_id, platform, topic_id, query_normalized, day"

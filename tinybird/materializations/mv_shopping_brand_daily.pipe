@@ -1,0 +1,30 @@
+DESCRIPTION >
+    Incrementally aggregates events_shopping_products into rollup_shopping_brand_daily on insert.
+
+NODE node_mv_shopping_brand_daily
+SQL >
+    SELECT
+        workspace_id,
+        brand_id,
+        platform,
+        topic_id,
+        country,
+        currency,
+        toDate(event_time) AS day,
+        argMaxState(brand_name, event_time) AS brand_name,
+        countState() AS product_rows,
+        uniqState(execution_id) AS executions_with_brand,
+        avgIfState(position, position > 0) AS avg_position,
+        sumIfState(1.0 / position, position > 0) AS recip_position,
+        sumIfState(toUInt64(1), position = 1) AS first_card,
+        sumIfState(toUInt64(1), position = 2) AS second_card,
+        sumIfState(toUInt64(1), position = 3) AS third_card,
+        sumIfState(toUInt64(1), position >= 4) AS fourplus_card,
+        avgIfState(rating, rating > 0) AS avg_rating,
+        avgIfState(price, price > 0) AS avg_price,
+        sumState(is_primary_brand) AS primary_rows
+    FROM events_shopping_products
+    GROUP BY workspace_id, brand_id, platform, topic_id, country, currency, day
+
+TYPE materialized
+DATASOURCE rollup_shopping_brand_daily

@@ -1,0 +1,19 @@
+DESCRIPTION >
+    Daily citation rollup. source_domain leads (top sources); brand_id (zero-UUID when none) supports
+    "which sources drive brand X" and per-brand citation views. Maintained by mv_citations_daily.
+
+SCHEMA >
+    `workspace_id` UUID,
+    `source_domain` String,
+    `brand_id` UUID,
+    `platform` LowCardinality(String),
+    `topic_id` UUID,
+    `day` Date,
+    `citation_rows` AggregateFunction(count),
+    `executions_with_citation` AggregateFunction(uniq, UUID),
+    `avg_position` AggregateFunction(avg, UInt16),
+    `primary_citations` AggregateFunction(sum, UInt8)
+
+ENGINE "AggregatingMergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(day)"
+ENGINE_SORTING_KEY "workspace_id, source_domain, brand_id, platform, topic_id, day"

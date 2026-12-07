@@ -1,0 +1,26 @@
+DESCRIPTION >
+    Per-execution metrics for ONE brand over a period (Prompts list: which executions mentioned the
+    target brand, and at what rank/sentiment). Mapped onto the execution list by the route.
+
+TOKEN "dashboard_read" READ
+
+NODE brand_execution_mentions_node
+SQL >
+    %
+    SELECT
+        execution_id,
+        max(rank) AS rank,
+        round(avg(toFloat32(multiIf(m.sentiment_label = 'positive', 100, m.sentiment_label = 'negative', 0, 50))), 0) AS sentiment_score,
+        any(m.sentiment_label) AS sentiment_label,
+        sum(mention_count) AS mention_count
+    FROM events_mentions AS m
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY execution_id
+    LIMIT {{Int32(limit, 5000)}}
+
+TYPE endpoint

@@ -1,0 +1,164 @@
+DESCRIPTION >
+    What surrounds one or more CANONICAL products (product_id[]) in the answers that name them, one
+    row per (target, kind, key), top per_n per target and kind:
+      product  - other products named in the same answers (n = shared answers, beats = answers where it
+                 ranked above the target, avg_pos = its mean rank there)
+      brand    - other brands' products named alongside (own brand of the target excluded)
+      fanout   - web searches the AI ran for those answers (events_fanouts)
+      source   - domains cited in those answers (events_citations); detail = a sample URL
+      merchant - retailers offering the product in carousel cards (events_shopping_merchants)
+    `kinds` limits which are computed (the table asks for product,brand,fanout only).
+
+TOKEN "dashboard_read" READ
+
+NODE dim
+SQL >
+    %
+    SELECT product_id, canonical_id, title
+    FROM dim_shopping_products FINAL
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND is_deleted = 0
+
+NODE mentions
+SQL >
+    %
+    SELECT
+        e.execution_id AS execution_id,
+        e.product_id AS seen_id,
+        if(d.canonical_id != toUUID('00000000-0000-0000-0000-000000000000'), d.canonical_id, e.product_id) AS pid,
+        if(d.title != '', d.title, e.product_name) AS label,
+        e.brand_id AS brand_id,
+        e.brand_name AS brand_name,
+        e.image_url AS image_url,
+        e.position AS position
+    FROM events_product_mentions AS e
+    LEFT JOIN dim AS d ON e.product_id = d.product_id
+    WHERE e.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND e.prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND e.event_time >= toDateTime({{Date(date_from)}})
+      AND e.event_time < toDateTime({{Date(date_to)}}) + INTERVAL 1 DAY
+      {% if defined(platform) %} AND e.platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND e.topic_id IN {{Array(topic_id, 'String')}} {% end %}
+
+NODE targets
+SQL >
+    %
+    SELECT execution_id, pid AS target, min(position) AS target_pos, any(brand_id) AS target_brand
+    FROM mentions
+    WHERE toString(pid) IN {{Array(product_id, 'String', required=True)}}
+    GROUP BY execution_id, pid
+
+NODE rel_products
+SQL >
+    %
+    SELECT
+        t.target AS target, 'product' AS kind, toString(m.pid) AS key,
+        argMax(m.label, length(m.image_url)) AS label, any(m.brand_name) AS detail,
+        argMax(m.image_url, length(m.image_url)) AS image_url,
+        uniqExact(m.execution_id) AS n,
+        uniqExactIf(m.execution_id, m.position < t.target_pos) AS beats,
+        round(avg(m.position), 2) AS avg_pos
+    FROM targets AS t
+    INNER JOIN mentions AS m ON m.execution_id = t.execution_id
+    WHERE m.pid != t.target
+    GROUP BY t.target, m.pid
+    ORDER BY n DESC, beats DESC
+    LIMIT {{Int32(per_n, 5)}} BY target
+
+NODE rel_brands
+SQL >
+    %
+    SELECT
+        t.target AS target, 'brand' AS kind, toString(m.brand_id) AS key,
+        any(m.brand_name) AS label, '' AS detail, '' AS image_url,
+        uniqExact(m.execution_id) AS n,
+        uniqExactIf(m.execution_id, m.position < t.target_pos) AS beats,
+        round(avg(m.position), 2) AS avg_pos
+    FROM targets AS t
+    INNER JOIN mentions AS m ON m.execution_id = t.execution_id
+    WHERE m.brand_id != t.target_brand
+      AND m.brand_id != toUUID('00000000-0000-0000-0000-000000000000')
+    GROUP BY t.target, m.brand_id
+    ORDER BY n DESC
+    LIMIT {{Int32(per_n, 5)}} BY target
+
+NODE rel_fanouts
+SQL >
+    %
+    SELECT
+        t.target AS target, 'fanout' AS kind, f.query_normalized AS key,
+        any(f.query_text) AS label, '' AS detail, '' AS image_url,
+        uniqExact(f.execution_id) AS n, toUInt64(0) AS beats, toFloat64(0) AS avg_pos
+    FROM targets AS t
+    INNER JOIN (
+        SELECT execution_id, query_text, query_normalized
+        FROM events_fanouts
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+          AND event_time >= toDateTime({{Date(date_from)}})
+          AND event_time < toDateTime({{Date(date_to)}}) + INTERVAL 1 DAY
+    ) AS f ON f.execution_id = t.execution_id
+    GROUP BY t.target, f.query_normalized
+    ORDER BY n DESC
+    LIMIT {{Int32(per_n, 5)}} BY target
+
+NODE rel_sources
+SQL >
+    %
+    SELECT
+        t.target AS target, 'source' AS kind, c.source_domain AS key,
+        c.source_domain AS label, argMax(c.url, length(c.title)) AS detail, '' AS image_url,
+        uniqExact(c.execution_id) AS n, toUInt64(0) AS beats, round(avg(c.position), 2) AS avg_pos
+    FROM targets AS t
+    INNER JOIN (
+        SELECT execution_id, source_domain, url, title, position
+        FROM events_citations
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}}) {% end %}
+          AND event_time >= toDateTime({{Date(date_from)}})
+          AND event_time < toDateTime({{Date(date_to)}}) + INTERVAL 1 DAY
+          AND source_domain != ''
+    ) AS c ON c.execution_id = t.execution_id
+    GROUP BY t.target, c.source_domain
+    ORDER BY n DESC
+    LIMIT {{Int32(per_n, 5)}} BY target
+
+NODE rel_merchants
+SQL >
+    %
+    SELECT
+        t.target AS target, 'merchant' AS kind, toString(o.merchant_id) AS key,
+        argMax(o.merchant_name, o.event_time) AS label, argMax(o.buy_link, o.event_time) AS detail,
+        argMax(o.price_string, o.event_time) AS image_url,
+        uniqExact(o.execution_id) AS n, toUInt64(0) AS beats, toFloat64(argMax(o.price, o.event_time)) AS avg_pos
+    FROM (
+        SELECT DISTINCT execution_id, target FROM targets
+    ) AS t
+    INNER JOIN (
+        SELECT execution_id, merchant_id, merchant_name, buy_link, price, price_string, event_time, product_id
+        FROM events_shopping_merchants
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+          AND event_time >= toDateTime({{Date(date_from)}})
+          AND event_time < toDateTime({{Date(date_to)}}) + INTERVAL 1 DAY
+    ) AS o ON o.execution_id = t.execution_id
+    INNER JOIN (SELECT DISTINCT execution_id, seen_id, pid FROM mentions) AS s
+        ON s.execution_id = o.execution_id AND s.seen_id = o.product_id AND s.pid = t.target
+    GROUP BY t.target, o.merchant_id
+    ORDER BY n DESC
+    LIMIT {{Int32(per_n, 5)}} BY target
+
+NODE out
+SQL >
+    %
+    SELECT * FROM rel_products WHERE {{String(kinds, 'product,brand,fanout,source,merchant')}} LIKE '%product%'
+    UNION ALL
+    SELECT * FROM rel_brands WHERE {{String(kinds, 'product,brand,fanout,source,merchant')}} LIKE '%brand%'
+    UNION ALL
+    SELECT * FROM rel_fanouts WHERE {{String(kinds, 'product,brand,fanout,source,merchant')}} LIKE '%fanout%'
+    UNION ALL
+    SELECT * FROM rel_sources WHERE {{String(kinds, 'product,brand,fanout,source,merchant')}} LIKE '%source%'
+    UNION ALL
+    SELECT * FROM rel_merchants WHERE {{String(kinds, 'product,brand,fanout,source,merchant')}} LIKE '%merchant%'
+
+TYPE endpoint

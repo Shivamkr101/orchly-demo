@@ -1,0 +1,156 @@
+DESCRIPTION >
+    Combined GSC + GA4 dimension table for a SHARED dimension (page | country | device). Current-period
+    metrics come from per-platform sum() nodes FULL OUTER JOINed (true UNION of keys, so a value in only one
+    platform still appears, NULLs for the other). Previous-period sums are LEFT JOINed to derive a % change
+    per metric. Sorted by any metric (NULLS LAST), paginated server-side.
+
+    SOURCES: with no filter set, GSC reads gsc_page_daily (page) or gsc_totals_daily (country, device) and
+    GA4 reads ga_breakdowns_daily for the dimension, the tables Search Console and GA4 report from. The
+    gsc_facts cube drops anonymised queries (often most of a small site's page clicks), and
+    ga_traffic_daily sums sessions and users over page x source x country slices, which counts one
+    visit or person in several slices. Views and revenue add up the same either way. Any filter (country, device, page_contains,
+    source, channel) needs cross-dimension rows, so it reads the two cubes as before. Tables are picked
+    with table() so the pipe's dependencies list all four.
+
+    Four small scans + joins stay: one sumIf scan per source was measured about 20 ms slower here.
+
+    Join key normalization: page -> GSC full URL reduced to its path (pathFull, identical to the old
+    scheme-and-host regex strip on every stored URL, and no regex); country -> both lowercase alpha-3;
+    device -> identical. GSC: clicks/impressions/ctr/position. GA4: sessions/users/views/conversions/revenue.
+
+TOKEN "dashboard_read" READ
+
+NODE combined_dim_gsc
+SQL >
+    %
+    {% set dim_name = dimension if defined(dimension) and dimension in ('page', 'country') else 'device' %}
+    {% set filtered = defined(country) or defined(device) or defined(page_contains) or defined(source_in) or defined(source_eq) or defined(source_contains) or defined(channel) %}
+    SELECT
+        {% if dim_name == 'page' %} pathFull(page) {% elif dim_name == 'country' %} country {% else %} device {% end %} AS k,
+        sum(clicks) AS clicks, sum(impressions) AS impressions, sum(sum_position) AS pos_sum
+    FROM {% if filtered %} {{table('gsc_facts')}} {% elif dim_name == 'page' %} {{table('gsc_page_daily')}} {% else %} {{table('gsc_totals_daily')}} {% end %}
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_url = {{String(site_url, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if filtered %} 'gsc_facts' {% elif dim_name == 'page' %} 'gsc_page_daily' {% else %} 'gsc_totals_daily' {% end %} AND source_key = {{String(site_url, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if filtered %} 'gsc_facts' {% elif dim_name == 'page' %} 'gsc_page_daily' {% else %} 'gsc_totals_daily' {% end %} AND source_key = {{String(site_url, required=True)}}))
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+    GROUP BY k
+
+NODE combined_dim_gsc_prev
+SQL >
+    %
+    {% set dim_name = dimension if defined(dimension) and dimension in ('page', 'country') else 'device' %}
+    {% set filtered = defined(country) or defined(device) or defined(page_contains) or defined(source_in) or defined(source_eq) or defined(source_contains) or defined(channel) %}
+    SELECT
+        {% if dim_name == 'page' %} pathFull(page) {% elif dim_name == 'country' %} country {% else %} device {% end %} AS k,
+        sum(clicks) AS clicks, sum(impressions) AS impressions, sum(sum_position) AS pos_sum
+    FROM {% if filtered %} {{table('gsc_facts')}} {% elif dim_name == 'page' %} {{table('gsc_page_daily')}} {% else %} {{table('gsc_totals_daily')}} {% end %}
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_url = {{String(site_url, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if filtered %} 'gsc_facts' {% elif dim_name == 'page' %} 'gsc_page_daily' {% else %} 'gsc_totals_daily' {% end %} AND source_key = {{String(site_url, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if filtered %} 'gsc_facts' {% elif dim_name == 'page' %} 'gsc_page_daily' {% else %} 'gsc_totals_daily' {% end %} AND source_key = {{String(site_url, required=True)}}))
+      AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+    GROUP BY k
+
+NODE combined_dim_ga
+SQL >
+    %
+    {% set dim_name = dimension if defined(dimension) and dimension in ('page', 'country') else 'device' %}
+    {% set filtered = defined(country) or defined(device) or defined(page_contains) or defined(source_in) or defined(source_eq) or defined(source_contains) or defined(channel) %}
+    SELECT
+        {% if not filtered %} value {% elif dim_name == 'page' %} page {% elif dim_name == 'country' %} country {% else %} device {% end %} AS k,
+        sum(sessions) AS sessions, sum(active_users) AS users, sum(screen_page_views) AS views,
+        sum(key_events) AS conversions, sum(total_revenue) AS revenue
+    FROM {% if filtered %} {{table('ga_traffic_daily')}} {% else %} {{table('ga_breakdowns_daily')}} {% end %}
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND property_id = {{String(property_id, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if filtered %} 'ga_traffic_daily' {% else %} 'ga_breakdowns_daily' {% end %} AND source_key = {{String(property_id, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if filtered %} 'ga_traffic_daily' {% else %} 'ga_breakdowns_daily' {% end %} AND source_key = {{String(property_id, required=True)}}))
+      {% if not filtered %} AND dimension = {% if dim_name == 'page' %} 'page' {% elif dim_name == 'country' %} 'country' {% else %} 'device' {% end %} {% end %}
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+      {% if defined(source_in) %} AND source IN {{Array(source_in, 'String')}} {% end %}
+      {% if defined(source_eq) %} AND source = {{String(source_eq)}} {% end %}
+      {% if defined(source_contains) %} AND positionCaseInsensitiveUTF8(source, {{String(source_contains)}}) > 0 {% end %}
+      {% if defined(channel) %} AND channel IN {{Array(channel, 'String')}} {% end %}
+    GROUP BY k
+
+NODE combined_dim_ga_prev
+SQL >
+    %
+    {% set dim_name = dimension if defined(dimension) and dimension in ('page', 'country') else 'device' %}
+    {% set filtered = defined(country) or defined(device) or defined(page_contains) or defined(source_in) or defined(source_eq) or defined(source_contains) or defined(channel) %}
+    SELECT
+        {% if not filtered %} value {% elif dim_name == 'page' %} page {% elif dim_name == 'country' %} country {% else %} device {% end %} AS k,
+        sum(sessions) AS sessions, sum(active_users) AS users, sum(screen_page_views) AS views,
+        sum(key_events) AS conversions, sum(total_revenue) AS revenue
+    FROM {% if filtered %} {{table('ga_traffic_daily')}} {% else %} {{table('ga_breakdowns_daily')}} {% end %}
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND property_id = {{String(property_id, required=True)}}
+      AND ((date, ingested_at) IN (SELECT date, max(version) FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if filtered %} 'ga_traffic_daily' {% else %} 'ga_breakdowns_daily' {% end %} AND source_key = {{String(property_id, required=True)}} GROUP BY date)
+           OR date NOT IN (SELECT date FROM slice_commits WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND datasource = {% if filtered %} 'ga_traffic_daily' {% else %} 'ga_breakdowns_daily' {% end %} AND source_key = {{String(property_id, required=True)}}))
+      {% if not filtered %} AND dimension = {% if dim_name == 'page' %} 'page' {% elif dim_name == 'country' %} 'country' {% else %} 'device' {% end %} {% end %}
+      AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(prev_date_to, required=True)}}
+      {% if defined(country) %} AND country IN {{Array(country, 'String')}} {% end %}
+      {% if defined(device) %} AND device IN {{Array(device, 'String')}} {% end %}
+      {% if defined(page_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(page_contains)}}) > 0 {% end %}
+      {% if defined(source_in) %} AND source IN {{Array(source_in, 'String')}} {% end %}
+      {% if defined(source_eq) %} AND source = {{String(source_eq)}} {% end %}
+      {% if defined(source_contains) %} AND positionCaseInsensitiveUTF8(source, {{String(source_contains)}}) > 0 {% end %}
+      {% if defined(channel) %} AND channel IN {{Array(channel, 'String')}} {% end %}
+    GROUP BY k
+
+NODE combined_dim_out
+SQL >
+    %
+    SELECT
+        dim, clicks, impressions, ctr, position, sessions, users, views, conversions, revenue,
+        clicks_change, impressions_change, ctr_change, position_change,
+        sessions_change, users_change, conversions_change, revenue_change, total_rows
+    FROM
+    (
+        SELECT
+            coalesce(g.k, a.k) AS dim,
+            g.clicks AS clicks, g.impressions AS impressions,
+            round(if(g.impressions > 0, g.clicks / g.impressions, 0), 4) AS ctr,
+            round(if(g.impressions > 0, g.pos_sum / g.impressions, 0), 2) AS position,
+            a.sessions AS sessions, a.users AS users, a.views AS views, a.conversions AS conversions, a.revenue AS revenue,
+            round(if(gp.clicks > 0, 100 * (g.clicks - gp.clicks) / gp.clicks, NULL), 2) AS clicks_change,
+            round(if(gp.impressions > 0, 100 * (g.impressions - gp.impressions) / gp.impressions, NULL), 2) AS impressions_change,
+            round(if(gp.clicks > 0 AND gp.impressions > 0 AND g.impressions > 0, 100 * ((g.clicks / g.impressions) - (gp.clicks / gp.impressions)) / (gp.clicks / gp.impressions), NULL), 2) AS ctr_change,
+            round(if(gp.impressions > 0 AND g.impressions > 0 AND gp.pos_sum > 0, 100 * ((gp.pos_sum / gp.impressions) - (g.pos_sum / g.impressions)) / (gp.pos_sum / gp.impressions), NULL), 2) AS position_change,
+            round(if(ap.sessions > 0, 100 * (a.sessions - ap.sessions) / ap.sessions, NULL), 2) AS sessions_change,
+            round(if(ap.users > 0, 100 * (a.users - ap.users) / ap.users, NULL), 2) AS users_change,
+            round(if(ap.conversions > 0, 100 * (a.conversions - ap.conversions) / ap.conversions, NULL), 2) AS conversions_change,
+            round(if(ap.revenue > 0, 100 * (a.revenue - ap.revenue) / ap.revenue, NULL), 2) AS revenue_change,
+            multiIf(
+                {{String(sort_metric, 'clicks')}} = 'impressions', toFloat64(g.impressions),
+                {{String(sort_metric, 'clicks')}} = 'ctr', round(if(g.impressions > 0, g.clicks / g.impressions, 0), 4),
+                {{String(sort_metric, 'clicks')}} = 'position', round(if(g.impressions > 0, g.pos_sum / g.impressions, 0), 2),
+                {{String(sort_metric, 'clicks')}} = 'sessions', toFloat64(a.sessions),
+                {{String(sort_metric, 'clicks')}} = 'users', toFloat64(a.users),
+                {{String(sort_metric, 'clicks')}} = 'views', toFloat64(a.views),
+                {{String(sort_metric, 'clicks')}} = 'conversions', a.conversions,
+                {{String(sort_metric, 'clicks')}} = 'revenue', a.revenue,
+                toFloat64(g.clicks)
+            ) AS sort_value,
+            count() OVER () AS total_rows
+        FROM combined_dim_gsc AS g
+        FULL OUTER JOIN combined_dim_ga AS a ON g.k = a.k
+        LEFT JOIN combined_dim_gsc_prev AS gp ON coalesce(g.k, a.k) = gp.k
+        LEFT JOIN combined_dim_ga_prev AS ap ON coalesce(g.k, a.k) = ap.k
+    )
+    ORDER BY sort_value {% if defined(sort_dir) and sort_dir == 'asc' %} ASC {% else %} DESC {% end %} NULLS LAST
+    LIMIT {{Int32(limit, 25)}}
+    OFFSET {{Int32(offset, 0)}}
+    SETTINGS join_use_nulls = 1
+
+TYPE endpoint

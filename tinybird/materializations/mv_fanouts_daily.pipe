@@ -1,0 +1,18 @@
+DESCRIPTION >
+    Incrementally aggregates events_fanouts into rollup_fanouts_daily on insert.
+
+NODE node_mv_fanouts_daily
+SQL >
+    SELECT
+        workspace_id,
+        platform,
+        topic_id,
+        query_normalized,
+        toDate(event_time) AS day,
+        countState() AS query_count,
+        uniqState(execution_id) AS executions_with_query
+    FROM events_fanouts
+    GROUP BY workspace_id, platform, topic_id, query_normalized, day
+
+TYPE materialized
+DATASOURCE rollup_fanouts_daily

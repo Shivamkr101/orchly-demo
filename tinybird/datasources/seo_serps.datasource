@@ -1,0 +1,22 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    SEO Research: one result on one live Google results page, on one fetch (DataForSEO SERP).
+    GLOBAL, public data only. type: organic | ai_overview_source | people_also_ask.
+    For people_also_ask rows, title holds the question and url/domain may be empty.
+
+SCHEMA >
+    `fetch_id` UUID `json:$.fetch_id`,
+    `fetched_at` DateTime `json:$.fetched_at`,
+    `market` LowCardinality(String) `json:$.market`,
+    `keyword` String `json:$.keyword`,
+    `type` LowCardinality(String) `json:$.type`,
+    `position` UInt16 `json:$.position` DEFAULT 0,
+    `url` String `json:$.url` DEFAULT '',
+    `domain` String `json:$.domain` DEFAULT '',
+    `title` String `json:$.title` DEFAULT ''
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(fetched_at)"
+ENGINE_SORTING_KEY "market, keyword, fetch_id, type, position"
+ENGINE_TTL "fetched_at + toIntervalDay(760)"

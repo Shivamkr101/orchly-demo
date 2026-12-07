@@ -1,0 +1,29 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    SEO Research: a domain ranking for a keyword in one market on one fetch (DataForSEO Labs
+    ranked_keywords). GLOBAL, public data only. Sorted for "what does this domain rank for";
+    seo_rankings_by_keyword is the same rows sorted for "who ranks for this keyword".
+    is_new / prev_position come from the vendor's month-on-month comparison.
+
+SCHEMA >
+    `fetch_id` UUID `json:$.fetch_id`,
+    `fetched_at` DateTime `json:$.fetched_at`,
+    `market` LowCardinality(String) `json:$.market`,
+    `domain` String `json:$.domain`,
+    `keyword` String `json:$.keyword`,
+    `position` UInt16 `json:$.position`,
+    `prev_position` Nullable(UInt16) `json:$.prev_position`,
+    `is_new` UInt8 `json:$.is_new` DEFAULT 0,
+    `url` String `json:$.url` DEFAULT '',
+    `etv` Float32 `json:$.etv` DEFAULT 0,
+    `volume` Nullable(UInt32) `json:$.volume`,
+    `difficulty` Nullable(UInt8) `json:$.difficulty`,
+    `cpc` Nullable(Float32) `json:$.cpc`,
+    `intent` LowCardinality(String) `json:$.intent` DEFAULT '',
+    `serp_features` Array(LowCardinality(String)) `json:$.serp_features[:]` DEFAULT []
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(fetched_at)"
+ENGINE_SORTING_KEY "market, domain, fetch_id, keyword"
+ENGINE_TTL "fetched_at + toIntervalDay(760)"

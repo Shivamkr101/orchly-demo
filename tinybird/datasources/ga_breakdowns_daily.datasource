@@ -1,0 +1,37 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    GA4 exact breakdowns — one row per (date, dimension, value), fetched at a SINGLE-dimension grain so GA4
+    returns EXACT numbers, including unique visitors (which the wide cube can only approximate when sliced).
+
+    dimension = 'total'  → value '' → the grand-total headline (exact active_users/new_users).
+    dimension = 'page' | 'source' | 'medium' | 'channel' | 'country' | 'device' → value = that dimension's
+    value → exact per-dimension metrics incl. uniques (powers the unfiltered "by X" tables/KPIs).
+
+    The dashboard reads here when NO cross-filter is applied (exact); it falls back to ga_traffic_daily only
+    when the user combines dimensions (additive metrics stay exact, uniques become GA4's per-slice estimate).
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `property_id` LowCardinality(String) `json:$.property_id`,
+    `date` Date `json:$.date`,
+    `dimension` LowCardinality(String) `json:$.dimension`,
+    `value` String `json:$.value`,
+    `sessions` UInt32 `json:$.sessions`,
+    `active_users` UInt32 `json:$.active_users`,
+    `new_users` UInt32 `json:$.new_users`,
+    `screen_page_views` UInt32 `json:$.screen_page_views`,
+    `engaged_sessions` UInt32 `json:$.engaged_sessions`,
+    `user_engagement_duration` Float64 `json:$.user_engagement_duration`,
+    `event_count` UInt32 `json:$.event_count`,
+    `key_events` Float64 `json:$.key_events`,
+    `total_revenue` Float64 `json:$.total_revenue`,
+    `purchase_revenue` Float64 `json:$.purchase_revenue`,
+    `source_engine` LowCardinality(String) `json:$.source_engine`,
+    `is_sampled` UInt8 `json:$.is_sampled`,
+    `ingested_at` DateTime `json:$.ingested_at`
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "ingested_at"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, property_id, date, dimension, value"

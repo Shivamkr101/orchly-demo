@@ -1,0 +1,36 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Raw AI-traffic visits — one row per bot/human page hit captured by the tracking endpoint. Replaces the
+    Postgres ai_traffic_visits log + the 5 hand-maintained daily rollup tables: every analytics widget and
+    the audit log is a GROUP BY / filtered scan over this table. Append-only (push model from the site);
+    backfill stays idempotent by deleting a (workspace_id, visited_at range) slice before re-ingesting it.
+
+    bot_verification: whether a bot is who its user agent claims (verified | spoofed | unknown), checked
+    at ingest against the vendor's IP ranges and reverse DNS (src/lib/ai-traffic/verify-bot.ts). '' for
+    humans and for every row ingested before the check existed (Sep 2026). Reads drop 'spoofed'.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `integration_id` String `json:$.integration_id`,
+    `visited_at` DateTime `json:$.visited_at`,
+    `page_path` String `json:$.page_path`,
+    `page_url` String `json:$.page_url`,
+    `visitor_type` LowCardinality(String) `json:$.visitor_type`,
+    `bot_platform` LowCardinality(String) `json:$.bot_platform`,
+    `bot_name` String `json:$.bot_name`,
+    `bot_type` LowCardinality(String) `json:$.bot_type`,
+    `country` LowCardinality(String) `json:$.country`,
+    `device_type` LowCardinality(String) `json:$.device_type`,
+    `status_code` UInt16 `json:$.status_code`,
+    `referrer` String `json:$.referrer`,
+    `ip_hash` String `json:$.ip_hash`,
+    `user_agent` String `json:$.user_agent`,
+    `response_time_ms` UInt32 `json:$.response_time_ms`,
+    `ingested_at` DateTime `json:$.ingested_at`,
+    `bot_verification` LowCardinality(String) `json:$.bot_verification` DEFAULT ''
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(visited_at)"
+ENGINE_SORTING_KEY "workspace_id, visited_at, page_path"
+ENGINE_TTL "visited_at + toIntervalDay(760)"

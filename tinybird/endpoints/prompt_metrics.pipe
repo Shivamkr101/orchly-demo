@@ -1,0 +1,172 @@
+DESCRIPTION >
+    Everything the Prompts table needs, per prompt, in one request. Replaces executions_by_prompt
+    (with the web-search denominator), prompt_table_metrics, prompt_sentiment_avg, fanout_by_prompt
+    and topic_sentiment_avg, each section keeping the expressions of the pipe it replaces. Every
+    section carries its `_prev` twin from the same scan (prev_date_from / prev_date_to).
+
+    Per-prompt sections cover every prompt of the workspace (optionally a platform), so the result
+    does not depend on which prompts a tag filter selects: the route keys its cache by the filter and
+    picks rows by id. Only the topic sentiment depends on the selection, through topic_prompt_ids.
+
+    Rows are tagged by `section` (k = prompt_id, or topic_id for `topic`):
+      exec    total_executions(_prev), reporting_executions(_prev): executions on the platforms that
+              published any fan-out in the window (the web-search rate's honest denominator)
+      brand   own_appearances, own_mentions, avg_rank, all_mentions (+ _prev) for brand_id (default:
+              the own brand), and the top brand_limit brands as parallel arrays
+      sent    avg_score(_prev): the brand's sentiment on the 0-100 scale
+      fanout  times_shown(_prev): executions that ran a web search
+      topic   avg_score: topic-level sentiment for the brand
+
+TOKEN "dashboard_read" READ
+
+NODE pm_reporting
+SQL >
+    %
+    SELECT groupUniqArray(platform) AS platforms
+    FROM events_fanouts
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+
+NODE pm_exec_section
+SQL >
+    %
+    SELECT
+        toString(prompt_id) AS k,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS total_executions,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS total_executions_prev,
+        uniqIf(execution_id, has((SELECT platforms FROM pm_reporting), platform) AND (toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}})) AS reporting_executions,
+        uniqIf(execution_id, has((SELECT platforms FROM pm_reporting), platform) AND (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}})) AS reporting_executions_prev
+    FROM events_executions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND ((toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY prompt_id
+
+NODE pm_brand_agg
+SQL >
+    %
+    SELECT
+        prompt_id,
+        brand_id,
+        any(brand_name) AS brand_name,
+        anyIf(detected_domain, detected_domain != '') AS brand_domain,
+        max(is_primary_brand) AS is_primary,
+        {% if defined(brand_id) %}
+            max(brand_id = {{String(brand_id)}}) AS is_target,
+        {% else %}
+            max(is_primary_brand) AS is_target,
+        {% end %}
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS appearances,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS appearances_prev,
+        countIf(toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS mentions,
+        countIf(toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS mentions_prev,
+        avgIf(rank, rank > 0 AND (toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}})) AS avg_rank_raw,
+        avgIf(rank, rank > 0 AND (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}})) AS avg_rank_prev_raw
+    FROM events_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND ((toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY prompt_id, brand_id
+
+NODE pm_brand_section
+SQL >
+    %
+    SELECT
+        toString(prompt_id) AS k,
+        sumIf(appearances, is_target = 1) AS own_appearances,
+        sumIf(appearances_prev, is_target = 1) AS own_appearances_prev,
+        sumIf(mentions, is_target = 1) AS own_mentions,
+        sumIf(mentions_prev, is_target = 1) AS own_mentions_prev,
+        round(maxIf(avg_rank_raw, is_target = 1), 1) AS avg_rank,
+        round(maxIf(avg_rank_prev_raw, is_target = 1), 1) AS avg_rank_prev,
+        sum(mentions) AS all_mentions,
+        sum(mentions_prev) AS all_mentions_prev,
+        arrayMap(x -> x.2, arraySlice(arrayReverseSort(x -> x.1, groupArrayIf((appearances, brand_name, brand_domain, is_primary), appearances > 0)), 1, {{Int32(brand_limit, 5)}})) AS brand_names,
+        arrayMap(x -> x.3, arraySlice(arrayReverseSort(x -> x.1, groupArrayIf((appearances, brand_name, brand_domain, is_primary), appearances > 0)), 1, {{Int32(brand_limit, 5)}})) AS brand_domains,
+        arrayMap(x -> x.1, arraySlice(arrayReverseSort(x -> x.1, groupArrayIf((appearances, brand_name, brand_domain, is_primary), appearances > 0)), 1, {{Int32(brand_limit, 5)}})) AS brand_appearances,
+        arrayMap(x -> x.4, arraySlice(arrayReverseSort(x -> x.1, groupArrayIf((appearances, brand_name, brand_domain, is_primary), appearances > 0)), 1, {{Int32(brand_limit, 5)}})) AS brand_is_primary
+    FROM pm_brand_agg
+    GROUP BY prompt_id
+
+NODE pm_sent_section
+SQL >
+    %
+    SELECT
+        toString(s.prompt_id) AS k,
+        round(avgIf(toFloat32(multiIf(s.sentiment_label = 'positive', 100, s.sentiment_label = 'negative', 0, 50)), toDate(s.event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}), 0) AS avg_score,
+        round(avgIf(toFloat32(multiIf(s.sentiment_label = 'positive', 100, s.sentiment_label = 'negative', 0, 50)), toDate(s.event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}), 0) AS avg_score_prev
+    FROM events_mentions AS s
+    WHERE s.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND s.prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      {% if defined(brand_id) %} AND s.brand_id = {{String(brand_id)}} {% end %}
+      {% if defined(platform) %} AND s.platform IN {{Array(platform, 'String')}} {% end %}
+      AND ((toDate(s.event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (toDate(s.event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+    GROUP BY s.prompt_id
+
+NODE pm_fanout_section
+SQL >
+    %
+    SELECT
+        toString(prompt_id) AS k,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS times_shown,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS times_shown_prev
+    FROM events_fanouts
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND ((toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY prompt_id
+
+NODE pm_topic_section
+SQL >
+    %
+    SELECT
+        toString(s.topic_id) AS k,
+        round(avg(toFloat32(multiIf(s.sentiment_label = 'positive', 100, s.sentiment_label = 'negative', 0, 50))), 0) AS avg_score
+    FROM events_mentions AS s
+    WHERE s.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND s.prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      {% if defined(topic_prompt_ids) %} AND s.prompt_id IN {{Array(topic_prompt_ids, 'String')}} {% end %}
+      {% if defined(brand_id) %} AND s.brand_id = {{String(brand_id)}} {% end %}
+      {% if defined(platform) %} AND s.platform IN {{Array(platform, 'String')}} {% end %}
+      AND toDate(s.event_time) >= {{Date(date_from)}}
+      AND toDate(s.event_time) <= {{Date(date_to)}}
+    GROUP BY s.topic_id
+
+NODE prompt_metrics_node
+SQL >
+    SELECT 'exec' AS section, k,
+        total_executions, total_executions_prev, reporting_executions, reporting_executions_prev,
+        toUInt64(0) AS own_appearances, toUInt64(0) AS own_appearances_prev, toUInt64(0) AS own_mentions, toUInt64(0) AS own_mentions_prev,
+        CAST(NULL AS Nullable(Float64)) AS avg_rank, CAST(NULL AS Nullable(Float64)) AS avg_rank_prev,
+        toUInt64(0) AS all_mentions, toUInt64(0) AS all_mentions_prev,
+        CAST([] AS Array(String)) AS brand_names, CAST([] AS Array(String)) AS brand_domains,
+        CAST([] AS Array(UInt64)) AS brand_appearances, CAST([] AS Array(UInt8)) AS brand_is_primary,
+        CAST(NULL AS Nullable(Float64)) AS avg_score, CAST(NULL AS Nullable(Float64)) AS avg_score_prev,
+        toUInt64(0) AS times_shown, toUInt64(0) AS times_shown_prev
+    FROM pm_exec_section
+    UNION ALL
+    SELECT 'brand', k, 0, 0, 0, 0,
+        own_appearances, own_appearances_prev, own_mentions, own_mentions_prev,
+        toNullable(toFloat64(avg_rank)), toNullable(toFloat64(avg_rank_prev)),
+        all_mentions, all_mentions_prev,
+        brand_names, brand_domains, brand_appearances, brand_is_primary,
+        NULL, NULL, 0, 0
+    FROM pm_brand_section
+    UNION ALL
+    SELECT 'sent', k, 0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, 0, 0, [], [], [], [],
+        toNullable(toFloat64(avg_score)), toNullable(toFloat64(avg_score_prev)), 0, 0
+    FROM pm_sent_section
+    UNION ALL
+    SELECT 'fanout', k, 0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, 0, 0, [], [], [], [], NULL, NULL,
+        times_shown, times_shown_prev
+    FROM pm_fanout_section
+    UNION ALL
+    SELECT 'topic', k, 0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, 0, 0, [], [], [], [],
+        toNullable(toFloat64(avg_score)), NULL, 0, 0
+    FROM pm_topic_section
+
+TYPE endpoint

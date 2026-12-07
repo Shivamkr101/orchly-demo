@@ -1,0 +1,33 @@
+DESCRIPTION >
+    Every snapshot for one crawl, for the check step.
+
+    This endpoint is what makes the two-phase design real: the crawl worker writes rows and exits,
+    this reads them back, and the checks run as pure functions over them. Adding a check then costs
+    one query rather than another pass over 96,000 URLs.
+
+    An endpoint rather than ad-hoc /v0/sql, and not by preference. Tinybird's query API reads
+    {name:Type} as a SECRET reference, not a parameter, so a parameterised read only works as a
+    pipe. Discovered the hard way: the first version returned "Cannot access secret 'workspace_id'".
+
+    workspace_id is required with no usable default, so a caller that forgets to scope the query
+    gets nothing rather than another tenant's crawl.
+
+TOKEN "dashboard_read" READ
+
+NODE out
+SQL >
+    %
+    SELECT
+        url_hash, url, path_1, path_2, status_code, redirect_target, redirect_hops,
+        content_type, content_hash, raw_word_count, rendered_word_count, raw_link_count,
+        rendered_link_count, canonical, robots_directives, indexable, depth, in_degree,
+        discovered_via, failed_checks, check_values, toString(fetched_at) AS fetched_at, extras
+    FROM audit_url_snapshots
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_id = {{String(site_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND crawl_id = {{UInt64(crawl_id, 0, required=True)}}
+    ORDER BY url_hash
+    LIMIT {{Int32(limit, 10000)}}
+    OFFSET {{Int32(offset, 0)}}
+
+TYPE endpoint

@@ -1,0 +1,10 @@
+DESCRIPTION >
+    seo_rankings -> seo_rankings_by_keyword at insert time: the same rows sorted by keyword.
+
+NODE mv_seo_rankings_by_keyword_node
+SQL >
+    SELECT fetch_id, fetched_at, market, keyword, domain, position, url, etv, volume
+    FROM seo_rankings
+
+TYPE materialized
+DATASOURCE seo_rankings_by_keyword

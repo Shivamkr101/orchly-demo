@@ -1,0 +1,52 @@
+DESCRIPTION >
+    Raw AI-traffic visits for the Audit Logs tab — filtered (platform / visitor_type / status / search) and
+    paginated, newest first. Unlike every other read, spoofed bots stay in, marked by bot_verification, so the
+    log shows what the dashboards left out.
+
+    Pass count_only=1 for { total_rows } alone. The count is a separate call because a count() OVER ()
+    on the page would read every column of every matching row (user agents and URLs included) before
+    LIMIT could apply. Split, the count reads only the filter columns and the page stops after LIMIT,
+    newest first, in sort-key order.
+
+TOKEN "dashboard_read" READ
+
+NODE out
+SQL >
+    %
+    {% if defined(count_only) %}
+    SELECT count() AS total_rows
+    FROM ai_traffic_events
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(date_from) %} AND toDate(visited_at) >= {{Date(date_from)}} {% end %}
+      {% if defined(date_to) %} AND toDate(visited_at) <= {{Date(date_to)}} {% end %}
+      {% if defined(platform) %} AND bot_platform = {{String(platform)}} {% end %}
+      {% if defined(visitor_type) %} AND visitor_type = {{String(visitor_type)}} {% end %}
+      {% if defined(status_code) %} AND status_code = {{Int32(status_code)}} {% end %}
+      {% if defined(search) %} AND (positionCaseInsensitiveUTF8(page_path, {{String(search)}}) > 0 OR positionCaseInsensitiveUTF8(bot_name, {{String(search)}}) > 0 OR positionCaseInsensitiveUTF8(bot_platform, {{String(search)}}) > 0) {% end %}
+    {% else %}
+    SELECT
+        visited_at, page_path, page_url, visitor_type, bot_platform, bot_name,
+        -- The category, not the stored bot_type: botCategorySql() in src/lib/ai-traffic/patterns.ts.
+        multiIf(
+            visitor_type = 'human', 'Human Visit',
+            endsWith(bot_name, ' Prefetch') OR bot_name IN ('ChatGPT-User', 'Claude-User', 'Claude-Web', 'Perplexity-User', 'Gemini-Deep-Research', 'Google-NotebookLM', 'DuckAssistBot', 'Amazon-User', 'Meta-ExternalFetcher', 'MistralAI-User'), 'AI Citation',
+            bot_name IN ('OAI-Operator', 'Claude Code', 'GoogleAgent-Mariner', 'Google-Agent', 'AmazonBuyForMe', 'Codex'), 'AI Agent',
+            bot_name IN ('OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'Google-CloudVertexBot', 'Amazon-SearchBot', 'YouBot', 'Meta-WebIndexer', 'GrokBot'), 'AI Indexing',
+            bot_name IN ('GPTBot', 'ClaudeBot', 'Anthropic-AI', 'Google-Extended', 'Bytespider', 'CCBot', 'Amazonbot', 'Cohere-AI', 'Meta-ExternalAgent', 'xAI-Bot', 'MistralBot', 'Together-Bot', 'Webzio-Extended', 'AI21Bot'), 'AI Training',
+            bot_name IN ('GoogleOther', 'Storebot-Google', 'Googlebot-Image', 'Googlebot-Video', 'Googlebot-News', 'Googlebot', 'Bingbot', 'DuckDuckBot', 'YandexBot', 'Applebot', 'Baiduspider', 'PetalBot', 'Yahoo Slurp'), 'Search Indexing',
+            'Other') AS bot_type,
+        country, status_code, ip_hash, referrer, user_agent, bot_verification
+    FROM ai_traffic_events
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(date_from) %} AND toDate(visited_at) >= {{Date(date_from)}} {% end %}
+      {% if defined(date_to) %} AND toDate(visited_at) <= {{Date(date_to)}} {% end %}
+      {% if defined(platform) %} AND bot_platform = {{String(platform)}} {% end %}
+      {% if defined(visitor_type) %} AND visitor_type = {{String(visitor_type)}} {% end %}
+      {% if defined(status_code) %} AND status_code = {{Int32(status_code)}} {% end %}
+      {% if defined(search) %} AND (positionCaseInsensitiveUTF8(page_path, {{String(search)}}) > 0 OR positionCaseInsensitiveUTF8(bot_name, {{String(search)}}) > 0 OR positionCaseInsensitiveUTF8(bot_platform, {{String(search)}}) > 0) {% end %}
+    ORDER BY visited_at DESC
+    LIMIT {{Int32(limit, 25)}}
+    OFFSET {{Int32(offset, 0)}}
+    {% end %}
+
+TYPE endpoint

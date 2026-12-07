@@ -1,0 +1,7 @@
+parameters:
+  level: 6
+  paths:
+    - ../wordpress-plugin
+  bootstrapFiles:
+    - phpstan-bootstrap.php
+  treatPhpDocTypesAsCertain: false

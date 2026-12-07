@@ -1,0 +1,26 @@
+DESCRIPTION >
+    Bing headline KPIs (clicks, impressions, ctr, position) for current vs previous period.
+    Pass prev_date_from..date_to as the full window. No country/device (Bing has neither).
+
+TOKEN "dashboard_read" READ
+
+NODE agg
+SQL >
+    %
+    SELECT
+        multiIf(date BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}, 'current', 'previous') AS period,
+        sum(clicks) AS c, sum(impressions) AS i, sum(sum_position) AS sp, sum(pos_impressions) AS pi
+    FROM bing_totals_daily FINAL
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_url = {{String(site_url, required=True)}}
+      AND date BETWEEN {{Date(prev_date_from, required=True)}} AND {{Date(date_to, required=True)}}
+    GROUP BY period
+
+NODE out
+SQL >
+    SELECT period, c AS clicks, i AS impressions,
+        round(if(i > 0, c / i, 0), 4) AS ctr,
+        round(if(pi > 0, sp / pi, 0), 2) AS position
+    FROM agg
+
+TYPE endpoint

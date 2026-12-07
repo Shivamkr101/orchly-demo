@@ -1,0 +1,23 @@
+DESCRIPTION >
+    ai_traffic_events -> ai_traffic_daily at insert time. No hand-off cut: raw events are kept, so a
+    deploy that rebuilds the rollup refills it exactly from them.
+
+NODE mv_ai_traffic_daily_node
+SQL >
+    SELECT
+        workspace_id,
+        toDate(visited_at) AS date,
+        visitor_type,
+        bot_platform,
+        bot_name,
+        country,
+        status_code,
+        bot_verification,
+        toUInt64(count()) AS visits,
+        uniqState(page_path) AS pages,
+        uniqState(ip_hash) AS visitors
+    FROM ai_traffic_events
+    GROUP BY workspace_id, date, visitor_type, bot_platform, bot_name, country, status_code, bot_verification
+
+TYPE materialized
+DATASOURCE ai_traffic_daily

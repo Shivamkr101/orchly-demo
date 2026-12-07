@@ -1,0 +1,33 @@
+DESCRIPTION >
+    Perception benchmark per brand: answers about the brand (subject or rival) and the tone of the
+    attribute and objection statements AI made about it there. Objections always count as negative.
+
+TOKEN "dashboard_read" READ
+
+NODE about
+SQL >
+    %
+    SELECT answer_id, subject_brand_id, rival_brand_id
+    FROM perception_answers
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND subject_brand_id != '' AND prompt_type != 'fact'
+      {% if defined(date_from) %} AND toDate(event_time) >= {{Date(date_from)}} {% end %}
+      {% if defined(date_to) %} AND toDate(event_time) <= {{Date(date_to)}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+
+NODE perception_brand_tone_node
+SQL >
+    %
+    SELECT
+        s.brand_id AS brand_id,
+        uniqExact(s.answer_id) AS answers,
+        countIf(s.kind = 'attribute' AND s.tone > 0) AS positive,
+        countIf(s.kind = 'attribute' AND s.tone = 0) AS neutral,
+        countIf(s.kind = 'objection' OR (s.kind = 'attribute' AND s.tone < 0)) AS negative,
+        uniqExactIf(s.answer_id, s.kind = 'objection' OR (s.kind = 'attribute' AND s.tone < 0)) AS negative_answers
+    FROM perception_statements s
+    INNER JOIN about a ON s.answer_id = a.answer_id
+    WHERE s.workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND s.kind IN ('attribute', 'objection')
+      AND (s.brand_id = a.subject_brand_id OR s.brand_id = a.rival_brand_id)
+    GROUP BY s.brand_id
+
+TYPE endpoint

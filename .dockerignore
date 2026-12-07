@@ -1,0 +1,34 @@
+# The build context for Dockerfile. Secrets never enter it: every .env file is left out, and the
+# image reads its configuration from the container environment at run time.
+.env
+.env.*
+**/.env
+**/.env.*
+
+.git
+.github
+.claude
+.vscode
+.idea
+**/.DS_Store
+
+node_modules
+.next
+dist
+coverage
+*.log
+*.tsbuildinfo
+
+# Not part of the app build. Unit tests too: the build type-checks what it is given, and some tests
+# import files left out here (supabase/functions).
+docker
+docs
+tests
+**/__tests__
+tinybird
+supabase
+wordpress-plugin-dev
+packages
+**/services/*/dist
+Dockerfile
+.dockerignore

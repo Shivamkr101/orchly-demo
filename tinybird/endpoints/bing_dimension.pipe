@@ -1,0 +1,51 @@
+DESCRIPTION >
+    Bing Organic table: per-query (dim=query, bing_query_daily) or per-page (dim=page, bing_page_daily)
+    clicks, impressions, ctr and position over a period, top rows by clicks.
+
+    Takes the Organic filter bar's text filters on its own column: text_contains, text_not_contains
+    (case-insensitive, like the Search Console tables), text_eq, text_not_eq. Bing reports query and page
+    stats separately, so a keyword filter can only apply to the keyword table and a page filter only to the
+    page table; the route passes the ones that apply.
+
+    Both tables are always referenced; only the branch for the requested dim reads rows.
+
+TOKEN "dashboard_read" READ
+
+NODE og_bing_dimension_agg
+SQL >
+    %
+    {% set is_page = defined(dim) and dim == 'page' %}
+    SELECT query AS k, sum(clicks) AS c, sum(impressions) AS i, sum(sum_position) AS sp
+    FROM bing_query_daily FINAL
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_url = {{String(site_url, required=True)}}
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      AND {% if is_page %} 0 {% else %} 1 {% end %}
+      {% if defined(text_contains) %} AND positionCaseInsensitiveUTF8(query, {{String(text_contains)}}) > 0 {% end %}
+      {% if defined(text_not_contains) %} AND positionCaseInsensitiveUTF8(query, {{String(text_not_contains)}}) = 0 {% end %}
+      {% if defined(text_eq) %} AND query = {{String(text_eq)}} {% end %}
+      {% if defined(text_not_eq) %} AND query != {{String(text_not_eq)}} {% end %}
+    GROUP BY k
+    UNION ALL
+    SELECT page AS k, sum(clicks) AS c, sum(impressions) AS i, sum(sum_position) AS sp
+    FROM bing_page_daily FINAL
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND site_url = {{String(site_url, required=True)}}
+      AND date BETWEEN {{Date(date_from, required=True)}} AND {{Date(date_to, required=True)}}
+      AND {% if is_page %} 1 {% else %} 0 {% end %}
+      {% if defined(text_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(text_contains)}}) > 0 {% end %}
+      {% if defined(text_not_contains) %} AND positionCaseInsensitiveUTF8(page, {{String(text_not_contains)}}) = 0 {% end %}
+      {% if defined(text_eq) %} AND page = {{String(text_eq)}} {% end %}
+      {% if defined(text_not_eq) %} AND page != {{String(text_not_eq)}} {% end %}
+    GROUP BY k
+
+NODE og_bing_dimension_out
+SQL >
+    %
+    SELECT k AS dim, c AS clicks, i AS impressions,
+        round(if(i > 0, c / i, 0), 4) AS ctr, round(if(i > 0, sp / i, 0), 2) AS position
+    FROM og_bing_dimension_agg
+    ORDER BY clicks DESC, impressions DESC, dim
+    LIMIT {{Int32(limit, 200)}}
+
+TYPE endpoint

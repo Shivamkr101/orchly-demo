@@ -1,0 +1,32 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    SEO Research: a domain's organic totals in one market for one month, on one fetch. GLOBAL,
+    public data only. kind 'live' = the current month (DataForSEO Labs domain_rank_overview);
+    kind 'history' = past months (historical_rank_overview). Position buckets count keywords.
+
+SCHEMA >
+    `fetch_id` UUID `json:$.fetch_id`,
+    `fetched_at` DateTime `json:$.fetched_at`,
+    `market` LowCardinality(String) `json:$.market`,
+    `domain` String `json:$.domain`,
+    `kind` LowCardinality(String) `json:$.kind`,
+    `month` Date `json:$.month`,
+    `keywords` UInt32 `json:$.keywords` DEFAULT 0,
+    `etv` Float64 `json:$.etv` DEFAULT 0,
+    `traffic_value` Float64 `json:$.traffic_value` DEFAULT 0,
+    `pos_1` UInt32 `json:$.pos_1` DEFAULT 0,
+    `pos_2_3` UInt32 `json:$.pos_2_3` DEFAULT 0,
+    `pos_4_10` UInt32 `json:$.pos_4_10` DEFAULT 0,
+    `pos_11_20` UInt32 `json:$.pos_11_20` DEFAULT 0,
+    `pos_21_50` UInt32 `json:$.pos_21_50` DEFAULT 0,
+    `pos_51_100` UInt32 `json:$.pos_51_100` DEFAULT 0,
+    `new_keywords` UInt32 `json:$.new_keywords` DEFAULT 0,
+    `up_keywords` UInt32 `json:$.up_keywords` DEFAULT 0,
+    `down_keywords` UInt32 `json:$.down_keywords` DEFAULT 0,
+    `lost_keywords` UInt32 `json:$.lost_keywords` DEFAULT 0
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(fetched_at)"
+ENGINE_SORTING_KEY "market, domain, fetch_id, month"
+ENGINE_TTL "fetched_at + toIntervalDay(760)"

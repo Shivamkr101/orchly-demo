@@ -1,0 +1,129 @@
+DESCRIPTION >
+    Brand rankings: every tracked brand's visibility, position, sentiment and share of voice within each
+    topic, platform or prompt (`dimension`), for the selected window and the previous one, in one request.
+    Feeds the Performance Matrix and Top Visible Brands cards.
+
+    Mentions are aggregated once per group x brand across ALL brands, so each group's all-brand mention
+    total (the share-of-voice denominator, as on the Overview) comes from a window sum over the same
+    scan; only then are the rows narrowed to the tracked brands in `brands`. Executions per group are
+    the visibility denominator. Every metric has a `_prev` twin from the same scan: pass prev_date_from
+    and prev_date_to, or the twins read 0.
+
+    Every group with a completed execution comes back, including groups no tracked brand reached (with
+    an empty brand_id), because "nobody is mentioned here" is an answer.
+
+    topic and platform read the daily rollups. prompt reads raw events: the rollups carry no prompt_id,
+    and a prompt-grain rollup was measured at 1.02x fewer rows, so it would buy nothing.
+
+TOKEN "dashboard_read" READ
+
+NODE group_brand
+DESCRIPTION >
+    One row per group x brand, every brand, both windows. Only the mention sums need every brand (for the
+    share-of-voice total); the costlier aggregates are conditioned on the tracked brands, so a workspace's
+    thousands of discovered brands cost a sum each, not a distinct-count merge.
+SQL >
+    %
+    {% if defined(dimension) and dimension == 'prompt' %}
+    SELECT
+        toString(prompt_id) AS grp,
+        brand_id,
+        uniqIf(execution_id, brand_id IN {{Array(brands, 'String', required=True)}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS ewb,
+        uniqIf(execution_id, brand_id IN {{Array(brands, 'String', required=True)}} AND toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS ewb_prev,
+        avgIf(rank, brand_id IN {{Array(brands, 'String', required=True)}} AND rank > 0 AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS pos,
+        avgIf(rank, brand_id IN {{Array(brands, 'String', required=True)}} AND rank > 0 AND toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS pos_prev,
+        avgIf(toFloat32(multiIf(sentiment_label = 'positive', 100, sentiment_label = 'negative', 0, 50)), brand_id IN {{Array(brands, 'String', required=True)}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS sent,
+        avgIf(toFloat32(multiIf(sentiment_label = 'positive', 100, sentiment_label = 'negative', 0, 50)), brand_id IN {{Array(brands, 'String', required=True)}} AND toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS sent_prev,
+        sumIf(mention_count, toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS mentions,
+        sumIf(mention_count, toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS mentions_prev
+    FROM events_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND ((toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY grp, brand_id
+    {% else %}
+    SELECT
+        {% if defined(dimension) and dimension == 'platform' %} toString(platform) {% else %} toString(topic_id) {% end %} AS grp,
+        brand_id,
+        uniqMergeIf(executions_with_brand, brand_id IN {{Array(brands, 'String', required=True)}} AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS ewb,
+        uniqMergeIf(executions_with_brand, brand_id IN {{Array(brands, 'String', required=True)}} AND day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS ewb_prev,
+        avgIfMergeIf(avg_rank, brand_id IN {{Array(brands, 'String', required=True)}} AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS pos,
+        avgIfMergeIf(avg_rank, brand_id IN {{Array(brands, 'String', required=True)}} AND day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS pos_prev,
+        avgMergeIf(avg_sentiment, brand_id IN {{Array(brands, 'String', required=True)}} AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS sent,
+        avgMergeIf(avg_sentiment, brand_id IN {{Array(brands, 'String', required=True)}} AND day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS sent_prev,
+        sumMergeIf(total_mentions, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS mentions,
+        sumMergeIf(total_mentions, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS mentions_prev
+    FROM scoped_mentions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY grp, brand_id
+    {% end %}
+
+NODE tracked
+DESCRIPTION >
+    Each group's all-brand mention total read off the rows above, then only the tracked brands kept.
+SQL >
+    %
+    SELECT * FROM (
+        SELECT
+            *,
+            sum(mentions) OVER (PARTITION BY grp) AS grp_mentions,
+            sum(mentions_prev) OVER (PARTITION BY grp) AS grp_mentions_prev
+        FROM group_brand
+    )
+    WHERE brand_id IN {{Array(brands, 'String', required=True)}}
+
+NODE group_executions
+DESCRIPTION >
+    Completed executions per group, both windows: the visibility denominator.
+SQL >
+    %
+    {% if defined(dimension) and dimension == 'prompt' %}
+    SELECT
+        toString(prompt_id) AS grp,
+        uniqIf(execution_id, status = 'completed' AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS total,
+        uniqIf(execution_id, status = 'completed' AND toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS total_prev
+    FROM events_executions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      AND ((toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY grp
+    {% else %}
+    SELECT
+        {% if defined(dimension) and dimension == 'platform' %} toString(platform) {% else %} toString(topic_id) {% end %} AS grp,
+        sumMergeIf(completed, day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS total,
+        sumMergeIf(completed, day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS total_prev
+    FROM scoped_executions_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND ((day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) OR (day BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}))
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY grp
+    {% end %}
+
+NODE brand_rankings_endpoint
+SQL >
+    SELECT
+        e.grp AS grp,
+        e.total AS total,
+        e.total_prev AS total_prev,
+        toString(b.brand_id) AS brand_id,
+        b.ewb AS executions_with_brand,
+        b.ewb_prev AS executions_with_brand_prev,
+        round(b.pos, 2) AS position,
+        round(b.pos_prev, 2) AS position_prev,
+        round(b.sent, 1) AS sentiment,
+        round(b.sent_prev, 1) AS sentiment_prev,
+        round(100 * b.mentions / nullIf(b.grp_mentions, 0), 2) AS share_of_voice,
+        round(100 * b.mentions_prev / nullIf(b.grp_mentions_prev, 0), 2) AS share_of_voice_prev
+    FROM group_executions AS e
+    LEFT JOIN tracked AS b ON b.grp = e.grp
+    WHERE e.total > 0 OR e.total_prev > 0
+
+TYPE endpoint

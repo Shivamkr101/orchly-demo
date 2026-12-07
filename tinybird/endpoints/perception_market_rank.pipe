@@ -1,0 +1,28 @@
+DESCRIPTION >
+    Who AI names first for each target attribute. From "best for" perception answers (each tied to
+    one target group): per group and brand, score 0-100 = average over the group's answers of
+    100 for named first, minus 10 per later position, 0 when not named. Brands are passed in
+    (the workspace's tracked brands), so a brand never named still gets a 0 row.
+
+TOKEN "dashboard_read" READ
+
+NODE perception_market_rank_node
+SQL >
+    %
+    SELECT
+        group_id,
+        b AS brand_id,
+        count() AS answers,
+        round(avg(if(indexOf(brands_named, b) > 0, greatest(0, 100 - 10 * (toInt32(indexOf(brands_named, b)) - 1)), 0)), 1) AS score,
+        countIf(indexOf(brands_named, b) = 1) AS named_first,
+        countIf(indexOf(brands_named, b) > 0) AS named
+    FROM perception_answers
+    ARRAY JOIN {{Array(brand_ids, 'String', required=True)}} AS b
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND prompt_type = 'best_for' AND group_id != ''
+      {% if defined(date_from) %} AND toDate(event_time) >= {{Date(date_from)}} {% end %}
+      {% if defined(date_to) %} AND toDate(event_time) <= {{Date(date_to)}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY group_id, b
+
+TYPE endpoint

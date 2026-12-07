@@ -1,0 +1,29 @@
+DESCRIPTION >
+    Brand coverage data-quality KPI (Plaid-style uncategorized-rate): the share of product appearances
+    we could attribute to a real brand = 1 - unbranded_appearances / all_appearances. Surfaced as a small
+    "brand coverage: N%" stat; drives the brand-extractor roadmap. See design doc §5.1.
+
+TOKEN "dashboard_read" READ
+
+NODE per_brand
+SQL >
+    %
+    SELECT
+        brand_id,
+        countMerge(product_rows) AS appearances
+    FROM scoped_shopping_brand_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY brand_id
+
+NODE coverage
+SQL >
+    SELECT
+        sum(appearances) AS total_appearances,
+        sumIf(appearances, brand_id = '00000000-0000-0000-0000-000000000000') AS unbranded_appearances,
+        round(1 - sumIf(appearances, brand_id = '00000000-0000-0000-0000-000000000000') / nullIf(sum(appearances), 0), 4) AS coverage
+    FROM per_brand
+
+TYPE endpoint

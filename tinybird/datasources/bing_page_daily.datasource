@@ -1,0 +1,20 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Bing per-(date, page) stats from GetPageStats (the API returns the URL in the `Query` field).
+    sum_position = AvgImpressionPosition * impressions. ReplacingMergeTree(ingested_at).
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `site_url` LowCardinality(String) `json:$.site_url`,
+    `date` Date `json:$.date`,
+    `page` String `json:$.page`,
+    `clicks` UInt32 `json:$.clicks`,
+    `impressions` UInt32 `json:$.impressions`,
+    `sum_position` Float64 `json:$.sum_position`,
+    `ingested_at` DateTime `json:$.ingested_at`
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "ingested_at"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, site_url, date, page"

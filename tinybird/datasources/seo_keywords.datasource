@@ -1,0 +1,31 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    SEO Research: one keyword in one market as DataForSEO reported it on one fetch. GLOBAL (no
+    workspace_id): public search data shared by every workspace. Never holds customer data.
+    A fetch is one call: a seed's overview (seed = '' , source = 'overview') or a seed's idea list
+    (seed = the seed, source = 'suggestion' | 'related'). Readers ask for the fetch_id that
+    Postgres seo_coverage names, so a part-written fetch is never read. Old fetches are history.
+    trend = monthly searches, oldest first, ending at trend_end.
+
+SCHEMA >
+    `fetch_id` UUID `json:$.fetch_id`,
+    `fetched_at` DateTime `json:$.fetched_at`,
+    `market` LowCardinality(String) `json:$.market`,
+    `seed` String `json:$.seed`,
+    `source` LowCardinality(String) `json:$.source`,
+    `keyword` String `json:$.keyword`,
+    `volume` Nullable(UInt32) `json:$.volume`,
+    `cpc` Nullable(Float32) `json:$.cpc`,
+    `competition` Nullable(Float32) `json:$.competition`,
+    `difficulty` Nullable(UInt8) `json:$.difficulty`,
+    `intent` LowCardinality(String) `json:$.intent` DEFAULT '',
+    `trend` Array(UInt32) `json:$.trend[:]` DEFAULT [],
+    `trend_end` Nullable(Date) `json:$.trend_end`,
+    `serp_features` Array(LowCardinality(String)) `json:$.serp_features[:]` DEFAULT [],
+    `position` UInt16 `json:$.position` DEFAULT 0
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(fetched_at)"
+ENGINE_SORTING_KEY "market, seed, fetch_id, keyword"
+ENGINE_TTL "fetched_at + toIntervalDay(760)"

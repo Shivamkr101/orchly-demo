@@ -1,0 +1,37 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Google Search Console atomic facts — one row per (date, query, page, country, device) for a site.
+    This is the SLICEABLE fact table: every dashboard tab (Queries / Pages / Countries / Devices) is a
+    GROUP BY over it, and ANY filter on ANY dimension (incl. query/page contains/is/is-not) is a WHERE.
+    GSC's API lets [date,query,page,country,device] be requested together; searchAppearance can't be
+    combined reliably, so it is NOT here (served from a separate datasource).
+
+    CTR and position are NOT stored — they don't aggregate. We store clicks, impressions, and
+    sum_position = position * impressions. Aggregations recompute:
+        ctr      = sum(clicks) / sum(impressions)
+        position = sum(sum_position) / sum(impressions)   (impression-weighted, as GSC averages it)
+
+    Re-syncs append, never delete: each sync writes the day again with a fresh ingested_at and then
+    commits that version in slice_commits, and every reader keeps only the committed version of each
+    (site, date). That drops combos GSC no longer returns and never double counts a re-sent day (GSC
+    revises the last ~3 days). ReplacingMergeTree(ingested_at) only garbage-collects: a merge drops an
+    older row of the same key.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `site_url` LowCardinality(String) `json:$.site_url`,
+    `date` Date `json:$.date`,
+    `query` String `json:$.query`,
+    `page` String `json:$.page`,
+    `country` LowCardinality(String) `json:$.country`,
+    `device` LowCardinality(String) `json:$.device`,
+    `clicks` UInt32 `json:$.clicks`,
+    `impressions` UInt32 `json:$.impressions`,
+    `sum_position` Float64 `json:$.sum_position`,
+    `ingested_at` DateTime `json:$.ingested_at`
+
+ENGINE "ReplacingMergeTree"
+ENGINE_VER "ingested_at"
+ENGINE_PARTITION_KEY "toYYYYMM(date)"
+ENGINE_SORTING_KEY "workspace_id, site_url, date, query, page, country, device"

@@ -1,0 +1,29 @@
+DESCRIPTION >
+    Citations tab: citations over time (daily/weekly/monthly). Optionally scoped to one brand or one source.
+
+TOKEN "dashboard_read" READ
+
+NODE citations_timeseries_node
+SQL >
+    %
+    SELECT
+        {% if defined(granularity) and granularity == 'month' %}
+            toStartOfMonth(day)
+        {% elif defined(granularity) and granularity == 'week' %}
+            toStartOfWeek(day, 1)
+        {% else %}
+            day
+        {% end %} AS bucket,
+        countMerge(citation_rows) AS citations,
+        uniqMerge(executions_with_citation) AS executions
+    FROM scoped_citations_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(brand_id) %} AND brand_id = {{String(brand_id)}} {% end %}
+      {% if defined(source_domain) %} AND source_domain = {{String(source_domain)}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+    GROUP BY bucket
+    ORDER BY bucket
+
+TYPE endpoint

@@ -1,0 +1,62 @@
+DESCRIPTION >
+    Citations "Mention gap" grid in one request: the cited URLs of the window, the "% used"
+    denominator, and which tracked brands each scanned article mentions. Replaces citations_pages +
+    executions_timeseries + one citation_mentions_for_brand call per tracked brand (about ten).
+
+    Rows are tagged by `section`:
+      page     source_domain, url, title, citations (same filters and limit as citations_pages)
+      mention  normalized_url, brand_ids: the tracked `brands` mentioned in that article
+               (workspace-wide and date-independent, as citation_mentions_for_brand is)
+      total    n = total executions (sum of per-day distinct executions, as executions_timeseries)
+
+TOKEN "dashboard_read" READ
+
+NODE mgm_pages
+SQL >
+    %
+    SELECT source_domain, url, count() AS citations, any(title) AS title
+    FROM events_citations
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      {% if defined(prompt_ids) %} AND execution_id IN (SELECT execution_id FROM events_executions WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}} AND prompt_id IN {{Array(prompt_ids, 'String')}} AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) {% end %}
+      AND toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY source_domain, url
+    ORDER BY citations DESC, url
+    LIMIT {{Int32(limit, 5000)}}
+
+NODE mgm_mentions
+SQL >
+    %
+    SELECT normalized_url, groupUniqArray(toString(brand_id)) AS brand_ids
+    FROM events_citation_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND brand_id IN {{Array(brands, 'String', required=True)}}
+    GROUP BY normalized_url
+
+NODE mgm_total
+SQL >
+    %
+    SELECT toUInt64(sum(per_day)) AS n
+    FROM (
+        SELECT day, uniqMerge(executions) AS per_day
+        FROM scoped_executions_daily
+        WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+          AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+          {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+          {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+        GROUP BY day
+    )
+
+NODE mention_gap_matrix_node
+SQL >
+    SELECT 'page' AS section, source_domain, url, title, citations, CAST([] AS Array(String)) AS brand_ids, toUInt64(0) AS n
+    FROM mgm_pages
+    UNION ALL
+    SELECT 'mention', '', normalized_url, '', toUInt64(0), brand_ids, toUInt64(0)
+    FROM mgm_mentions
+    UNION ALL
+    SELECT 'total', '', '', '', toUInt64(0), CAST([] AS Array(String)), n
+    FROM mgm_total
+
+TYPE endpoint

@@ -1,0 +1,51 @@
+DESCRIPTION >
+    Brand Share by Merchant (expandable rows). For each merchant, the share of its option rows held by
+    each brand, plus the merchant's own total share. rn ranks brands within a merchant so the UI can show
+    the distribution bar + Majority Brand Share. brand_id is enriched to a name on the frontend.
+    merchant_limit (default 100, the same cap as shopping_merchant_share in the Merchants payload) keeps
+    the biggest merchants by merchant_total; the busiest workspace has 2 merchants today, so it only
+    bounds the payload as merchant coverage grows.
+
+TOKEN "dashboard_read" READ
+
+NODE merchant_brand
+SQL >
+    %
+    SELECT
+        merchant_id,
+        argMaxMerge(merchant_name) AS merchant_name,
+        brand_id,
+        countMerge(option_rows) AS option_rows
+    FROM scoped_shopping_merchant_daily
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND day BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+      {% if defined(topic_id) %} AND topic_id IN {{Array(topic_id, 'String')}} {% end %}
+      {% if defined(merchant_id) %} AND merchant_id IN {{Array(merchant_id, 'String')}} {% end %}
+    GROUP BY merchant_id, brand_id
+
+NODE with_share
+SQL >
+    %
+    SELECT merchant_id, merchant_name, brand_id, option_rows, merchant_total, brand_share_in_merchant, rn
+    FROM (
+        SELECT
+            *,
+            dense_rank() OVER (ORDER BY merchant_total DESC, merchant_id) AS merchant_rn
+        FROM (
+            SELECT
+                merchant_id,
+                merchant_name,
+                brand_id,
+                option_rows,
+                sum(option_rows) OVER (PARTITION BY merchant_id) AS merchant_total,
+                round(100 * option_rows / nullIf(sum(option_rows) OVER (PARTITION BY merchant_id), 0), 2) AS brand_share_in_merchant,
+                row_number() OVER (PARTITION BY merchant_id ORDER BY option_rows DESC) AS rn
+            FROM merchant_brand
+        )
+    )
+    WHERE rn <= {{Int32(top_n, 8)}}
+      AND merchant_rn <= {{Int32(merchant_limit, 100)}}
+    ORDER BY merchant_total DESC, merchant_id, rn
+
+TYPE endpoint

@@ -1,0 +1,20 @@
+DESCRIPTION >
+    Distinct cited URLs (with source domain) where a given brand is mentioned inside the article, for
+    one workspace. Powers the citations "mentioned" column/count and the mentioned / not-mentioned filter
+    (the route marks the citations list with this set; "not mentioned" = cited URLs minus this set).
+    GROUP BY collapses ReplacingMergeTree duplicates from re-scans.
+
+TOKEN "dashboard_read" READ
+
+NODE citation_mentions_for_brand_node
+SQL >
+    %
+    SELECT
+        source_domain,
+        normalized_url
+    FROM events_citation_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND brand_id = {{String(brand_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+    GROUP BY source_domain, normalized_url
+
+TYPE endpoint

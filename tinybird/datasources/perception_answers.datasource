@@ -1,0 +1,26 @@
+TOKEN "app_ingest" APPEND
+
+DESCRIPTION >
+    Perception answers: one row per weekly perception prompt answer (prompt x platform x week).
+    Perception prompts are a separate, brand-focused set (evaluate, objection, head_to_head, best_for,
+    fact) and never feed visibility metrics. brands_named holds the canonical brand ids the answer
+    names, in order of first appearance, which is what "who does AI name first" is computed from.
+    subject/rival/group/fact ids are '' when not applicable.
+
+SCHEMA >
+    `workspace_id` UUID `json:$.workspace_id`,
+    `answer_id` UUID `json:$.answer_id`,
+    `prompt_id` UUID `json:$.prompt_id`,
+    `prompt_type` LowCardinality(String) `json:$.prompt_type`,
+    `subject_brand_id` String `json:$.subject_brand_id`,
+    `rival_brand_id` String `json:$.rival_brand_id`,
+    `group_id` String `json:$.group_id`,
+    `fact_id` String `json:$.fact_id`,
+    `platform` LowCardinality(String) `json:$.platform`,
+    `country` LowCardinality(String) `json:$.country`,
+    `event_time` DateTime `json:$.event_time`,
+    `brands_named` Array(String) `json:$.brands_named[:]`
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(event_time)"
+ENGINE_SORTING_KEY "workspace_id, event_time, answer_id"

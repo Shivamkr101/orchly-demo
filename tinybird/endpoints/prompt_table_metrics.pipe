@@ -1,0 +1,74 @@
+DESCRIPTION >
+    Everything the Prompts table needs, one row per prompt, from a single scan.
+
+    One row per (prompt, brand), as prompt_metrics_brands returns, runs to hundreds of brands per
+    prompt over a year, most of them seen only a few times. Shipping all of that to the route only to
+    keep the top 5 per prompt and derive a few scalars is wasted transfer, so both the trimming and
+    the arithmetic happen here.
+
+    Doing it in ONE pipe rather than two matters: a separate top-brands endpoint would scan the same
+    rows a second time. The first node aggregates per (prompt, brand) once, then the second collapses
+    to per-prompt scalars plus the top-N arrays.
+
+    The brand is a parameter, never baked in, because the page's picker can simulate any tracked
+    brand. `all_mentions` counts every brand, since it is the share-of-voice denominator.
+
+    Comparison window: pass prev_date_from / prev_date_to for the `_prev` twins, from the same scan.
+
+TOKEN "dashboard_read" READ
+
+NODE prompt_table_brand_agg
+SQL >
+    %
+    SELECT
+        prompt_id,
+        brand_id,
+        any(brand_name) AS brand_name,
+        anyIf(detected_domain, detected_domain != '') AS brand_domain,
+        max(is_primary_brand) AS is_primary,
+        {% if defined(brand_id) %}
+            max(brand_id = {{String(brand_id)}}) AS is_target,
+        {% else %}
+            max(is_primary_brand) AS is_target,
+        {% end %}
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS appearances,
+        uniqIf(execution_id, toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS appearances_prev,
+        countIf(toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}}) AS mentions,
+        countIf(toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}}) AS mentions_prev,
+        avgIf(rank, rank > 0 AND (toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}})) AS avg_rank_raw,
+        avgIf(rank, rank > 0 AND (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}})) AS avg_rank_prev_raw
+    FROM events_mentions
+    WHERE workspace_id = {{String(workspace_id, '00000000-0000-0000-0000-000000000000', required=True)}}
+      AND (
+        (toDate(event_time) BETWEEN {{Date(date_from)}} AND {{Date(date_to)}})
+        OR (toDate(event_time) BETWEEN {{Date(prev_date_from, '1970-01-01')}} AND {{Date(prev_date_to, '1970-01-01')}})
+      )
+      {% if defined(prompt_ids) %} AND prompt_id IN {{Array(prompt_ids, 'String')}} {% end %}
+      {% if defined(platform) %} AND platform IN {{Array(platform, 'String')}} {% end %}
+    GROUP BY prompt_id, brand_id
+
+NODE prompt_table_metrics_node
+SQL >
+    %
+    SELECT
+        prompt_id,
+        -- The selected brand's own figures.
+        sumIf(appearances, is_target = 1) AS own_appearances,
+        sumIf(appearances_prev, is_target = 1) AS own_appearances_prev,
+        sumIf(mentions, is_target = 1) AS own_mentions,
+        sumIf(mentions_prev, is_target = 1) AS own_mentions_prev,
+        round(maxIf(avg_rank_raw, is_target = 1), 1) AS avg_rank,
+        round(maxIf(avg_rank_prev_raw, is_target = 1), 1) AS avg_rank_prev,
+        -- Every brand, for the share-of-voice denominator.
+        sum(mentions) AS all_mentions,
+        sum(mentions_prev) AS all_mentions_prev,
+        -- Most-mentioned brands first, cut to what the Mentions column can show. Parallel arrays so
+        -- the route can zip them without unpacking tuples.
+        arrayMap(x -> x.2, arraySlice(arrayReverseSort(x -> x.1, groupArrayIf((appearances, brand_name, brand_domain, is_primary), appearances > 0)), 1, {{Int32(brand_limit, 5)}})) AS brand_names,
+        arrayMap(x -> x.3, arraySlice(arrayReverseSort(x -> x.1, groupArrayIf((appearances, brand_name, brand_domain, is_primary), appearances > 0)), 1, {{Int32(brand_limit, 5)}})) AS brand_domains,
+        arrayMap(x -> x.1, arraySlice(arrayReverseSort(x -> x.1, groupArrayIf((appearances, brand_name, brand_domain, is_primary), appearances > 0)), 1, {{Int32(brand_limit, 5)}})) AS brand_appearances,
+        arrayMap(x -> x.4, arraySlice(arrayReverseSort(x -> x.1, groupArrayIf((appearances, brand_name, brand_domain, is_primary), appearances > 0)), 1, {{Int32(brand_limit, 5)}})) AS brand_is_primary
+    FROM prompt_table_brand_agg
+    GROUP BY prompt_id
+
+TYPE endpoint

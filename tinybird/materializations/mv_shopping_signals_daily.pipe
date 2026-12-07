@@ -1,0 +1,20 @@
+DESCRIPTION >
+    Incrementally aggregates events_shopping_products into rollup_shopping_signals_daily on insert.
+    Counts distinct shopping-mode executions (and total product cards) per day — without touching
+    the central events_executions / rollup_executions_daily.
+
+NODE node_mv_shopping_signals_daily
+SQL >
+    SELECT
+        workspace_id,
+        platform,
+        topic_id,
+        country,
+        toDate(event_time) AS day,
+        uniqState(execution_id) AS shopping_executions,
+        countState() AS product_total
+    FROM events_shopping_products
+    GROUP BY workspace_id, platform, topic_id, country, day
+
+TYPE materialized
+DATASOURCE rollup_shopping_signals_daily
