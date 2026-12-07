@@ -15,7 +15,6 @@ import { authenticateTrackRequest } from '@/lib/ai-traffic/track-connection'
 import { processTrackEvent, type TrackRequest } from '@/lib/ai-traffic/track'
 
 const logger = log.child({ route: 'ai-traffic/track' })
-const supabaseAdmin = getSupabaseAdmin()
 
 const MAX_BATCH = 1000
 
@@ -34,6 +33,8 @@ export async function OPTIONS() {
 export async function POST(request: NextRequest) {
   try {
     cleanupTrackGuards()
+    // Created per request, not at import: the build loads this module without the secrets.
+    const supabaseAdmin = getSupabaseAdmin()
 
     // Read as text: a plugin signature covers the exact bytes.
     const rawText = await request.text()

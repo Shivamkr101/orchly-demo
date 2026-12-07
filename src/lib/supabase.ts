@@ -5,14 +5,32 @@ import { clearPersistedQueries } from './query-persist';
 import { appUrl } from '@/lib/app-url';
 import { publicEnv } from '@/lib/public-env';
 
-const { supabaseUrl, supabaseKey } = publicEnv();
+type BrowserClient = ReturnType<typeof createBrowserClient<Database>>;
 
-if (!supabaseUrl || !supabaseKey) {
-  throw new Error('NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or NEXT_PUBLIC_SUPABASE_ANON_KEY) must be set. See .env.example.');
-}
+let client: BrowserClient | null = null;
 
 // The SSR browser client keeps the session in cookies, so API routes can read it.
-export const supabase = createBrowserClient<Database>(supabaseUrl, supabaseKey);
+function browserClient(): BrowserClient {
+  if (client) return client;
+  const { supabaseUrl, supabaseKey } = publicEnv();
+  if (!supabaseUrl || !supabaseKey) {
+    throw new Error('NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or NEXT_PUBLIC_SUPABASE_ANON_KEY) must be set. See .env.example.');
+  }
+  client = createBrowserClient<Database>(supabaseUrl, supabaseKey);
+  return client;
+}
+
+/**
+ * Created on first use, not at import: a build without the Supabase values (Cloudflare passes them
+ * to the Worker only at run time) still prerenders the pages that import this module.
+ */
+export const supabase = new Proxy({} as BrowserClient, {
+  get(_target, prop) {
+    const real = browserClient();
+    const value = Reflect.get(real, prop, real);
+    return typeof value === 'function' ? value.bind(real) : value;
+  },
+});
 
 // Auth helpers
 export const signIn = async (email: string, password: string) => {
